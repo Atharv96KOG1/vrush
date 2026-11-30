@@ -6,7 +6,29 @@ export const CARS = [
   { id: 'phantom', name: 'Phantom R', color: 0x7b5cff, maxSpeed: 72, accel: 25, handling: 2.3, grip: 6.2, price: 7000, desc: 'Top-speed monster for long straights.' },
 ];
 
-export const carById = id => CARS.find(c => c.id === id) ?? CARS[0];
+// Sim Mode cars: original designs with physical parameters (SI units).
+// a/b: CG to front/rear axle (m), cgH: CG height, iz: yaw inertia (kg·m²), mu: peak tyre grip,
+// B/C/E: tyre curve shape, peakSlip: slip angle at peak grip (rad), clA/cdA: lift/drag areas (m²),
+// aeroF: share of downforce on the front axle, torque (N·m) peaking at peakAt × redline.
+export const SIM_CARS = [
+  { id: 'sim-f26', sim: true, body: 'formula', name: 'VR-F26 Formula', color: 0xe10600, maxSpeed: 92, accel: 30, handling: 3, grip: 9, eye: { y: 0.95, z: -0.05 },
+    desc: 'Open-wheeler. 798 kg, huge downforce, 8 gears to 12,500 rpm. Brutal braking, needs warm tyres.',
+    phys: { mass: 798, a: 1.9, b: 1.5, cgH: 0.28, iz: 2300, mu: 1.75, B: 0, C: 1.4, E: 0.3, peakSlip: 0.105, clA: 4.2, cdA: 1.15, aeroF: 0.45,
+      torque: 600, peakAt: 0.8, redline: 12500, idle: 4000, gears: [3.2, 2.5, 2.05, 1.75, 1.52, 1.35, 1.22, 1.12], final: 4.0, eff: 0.92, wheelR: 0.36,
+      brake: 30000, bias: 0.58, steerMax: 0.3, shiftTime: 0.05, heat: 1.1e-4, cool: 0.009 } },
+  { id: 'sim-gt3', sim: true, body: 'gt', name: 'VR-GT3 Evo', color: 0x1d3557, maxSpeed: 75, accel: 26, handling: 2.6, grip: 7.5, eye: { y: 1.12, z: -0.2 },
+    desc: 'GT3 racer. 1,300 kg, V8 to 8,500 rpm, 6-speed sequential. Forgiving and stable, made for long races.',
+    phys: { mass: 1300, a: 1.45, b: 1.25, cgH: 0.45, iz: 2360, mu: 1.45, B: 0, C: 1.45, E: 0.3, peakSlip: 0.12, clA: 1.6, cdA: 0.85, aeroF: 0.42,
+      torque: 650, peakAt: 0.6, redline: 8500, idle: 2000, gears: [3.1, 2.3, 1.85, 1.52, 1.28, 1.1], final: 3.4, eff: 0.9, wheelR: 0.34,
+      brake: 22000, bias: 0.6, steerMax: 0.42, shiftTime: 0.08, heat: 1.0e-4, cool: 0.009 } },
+  { id: 'sim-classic', sim: true, body: 'gt', name: 'Corsa 76 Classic', color: 0xf4a261, maxSpeed: 63, accel: 20, handling: 2.4, grip: 5.5, eye: { y: 1.1, z: -0.2 },
+    desc: '1970s coupe. No downforce, narrow tyres, 5-speed manual. Slides at the slightest provocation.',
+    phys: { mass: 1150, a: 1.25, b: 1.25, cgH: 0.5, iz: 1800, mu: 1.12, B: 0, C: 1.5, E: 0.2, peakSlip: 0.14, clA: 0.2, cdA: 0.75, aeroF: 0.5,
+      torque: 420, peakAt: 0.65, redline: 7600, idle: 1500, gears: [3.0, 2.0, 1.45, 1.15, 0.95], final: 3.6, eff: 0.9, wheelR: 0.32,
+      brake: 14000, bias: 0.62, steerMax: 0.5, shiftTime: 0.15, heat: 1.2e-4, cool: 0.009 } },
+];
+
+export const carById = id => CARS.find(c => c.id === id) ?? SIM_CARS.find(c => c.id === id) ?? CARS[0];
 
 export const THEMES = {
   day: { skyTop: 0x2f7fd8, skyBottom: 0xd6ecff, fog: 0xd6ecff, ground: 0x4f8a3c, groundAlt: 0x3f7a30, sun: 0xffffff, sunI: 2.6, amb: 1.1, night: false, scenery: 'forest' },
@@ -31,6 +53,16 @@ export const TRACKS = {
     name: 'Neon City', theme: 'night', width: 17,
     desc: 'Midnight street circuit with a brutal chicane.',
     points: [[-200, -200], [0, -220], [200, -200], [220, -50], [100, 0], [220, 60], [220, 200], [0, 220], [-100, 120], [-220, 200], [-240, 0]],
+  },
+  monteverde: {
+    name: 'Monteverde GP', theme: 'day', width: 13, sim: true, wallGap: 13,
+    desc: 'SIM · 3.0 km Grand Prix circuit: long straights, a fast esses section and gravel traps.',
+    points: [[0, -300], [300, -300], [420, -250], [450, -150], [380, -60], [420, 40], [520, 80], [560, 200], [470, 300], [300, 320], [200, 250], [120, 300], [-20, 360], [-180, 340], [-260, 240], [-200, 150], [-300, 80], [-420, 40], [-460, -100], [-380, -220], [-220, -290]],
+  },
+  dunes: {
+    name: 'Dunes International', theme: 'desert', width: 14, sim: true, wallGap: 14,
+    desc: 'SIM · 3.0 km desert circuit with two huge braking zones and a technical infield.',
+    points: [[0, -260], [380, -260], [460, -200], [460, -120], [300, -80], [260, 0], [340, 90], [460, 120], [480, 240], [380, 300], [150, 280], [60, 200], [-60, 280], [-260, 280], [-360, 180], [-300, 60], [-380, -40], [-360, -180], [-240, -250]],
   },
   skyline: {
     name: 'Skyline Gauntlet', theme: 'night', width: 12, hard: true,

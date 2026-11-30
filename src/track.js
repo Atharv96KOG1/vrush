@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { canvasTex, noiseFill } from './env.js';
 
-let roadTex, kerbTex, wallTex, checkerTex;
+let roadTex, kerbTex, wallTex, checkerTex, gravelTex;
 
 function textures() {
   if (roadTex) return;
@@ -129,6 +129,16 @@ export class Track {
     textures();
     const group = new THREE.Group();
     const W = this.width / 2, L = this.lift;
+    // Sim circuits: wide gravel traps between the kerbs and the tyre walls.
+    if (wallGap > 6) {
+      gravelTex ??= canvasTex(128, 128, (g, w, h) => noiseFill(g, w, h, '#c9b48a', 0.35, 9000, 2));
+      const gm = new THREE.MeshStandardMaterial({ map: gravelTex, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+      for (const [a, b] of [[-W - wallGap + 0.4, -W - 1.4], [W + 1.4, W + wallGap - 0.4]]) {
+        const m = new THREE.Mesh(this.ribbon(a, b, L - 0.01, L - 0.01, 6), gm);
+        m.receiveShadow = true;
+        group.add(m);
+      }
+    }
     const road = new THREE.Mesh(this.ribbon(-W, W, L, L, 24),
       new THREE.MeshStandardMaterial({ map: roadTex, roughness: wet ? 0.28 : 0.85, metalness: wet ? 0.35 : 0, color: wet ? 0x9aa0aa : 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     road.receiveShadow = true;

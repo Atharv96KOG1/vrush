@@ -21,8 +21,9 @@ export class AIDriver {
 
     this.laneTimer -= dt;
     if (this.laneTimer <= 0) {
-      this.lane = (Math.random() - 0.5) * t.width * 0.45;
-      this.laneTimer = 3 + Math.random() * 4;
+      // Sim drivers hold a tighter line; arcade ones weave more.
+      this.lane = (Math.random() - 0.5) * t.width * (c.sim ? 0.2 : 0.45);
+      this.laneTimer = (c.sim ? 6 : 3) + Math.random() * 4;
     }
 
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), rx = -fz, rz = fx;
@@ -56,13 +57,53 @@ export class AIDriver {
     }
     this.bend = bend;
     const skill = this.skill * this.rubber;
-    const target = c.spec.maxSpeed * Math.min(this.cap ?? 1.05, skill) * (1 - Math.min(0.62, bend * 0.5)) * (0.95 + 0.05 * skill);
+    const target = c.sim ? this.simTarget(c, t, i, skill)
+      : c.spec.maxSpeed * Math.min(this.cap ?? 1.05, skill) * (1 - Math.min(0.62, bend * 0.5)) * (0.95 + 0.05 * skill);
 
-    const throttle = spd < target ? 1 : 0;
-    const brake = spd > target + 3 ? Math.min(1, (spd - target) / 10) : 0;
+    let throttle = spd < target - (c.sim ? 0.5 : 0) ? 1 : 0;
+    let brake = c.sim ? (spd > target + 0.5 ? Math.min(1, (spd - target) / 1.5) : 0)
+      : spd > target + 3 ? Math.min(1, (spd - target) / 10) : 0;
+    let st = steer;
+    if (c.sim) {
+      // Car control like a real driver: catch slides with opposite lock and come off the
+      // pedals until the rear grips again; feed the throttle in while the car is still turning.
+      const slide = c.alphaR ?? 0, peak = c.p.peakSlip;
+      if (Math.abs(slide) > peak * 0.7) {
+        const beta = Math.atan2(-c.latSpeed, Math.max(3, spd));     // direction of travel, left-positive
+        st = THREE_clamp(st * 0.4 + (beta / c.p.steerMax) * 1.1, -1, 1);
+        throttle = Math.abs(slide) > peak * 1.3 ? 0 : 0.35;
+        brake = Math.min(brake, Math.abs(slide) > peak * 2.5 ? 0.3 : 0);
+      } else if (throttle > 0) {
+        throttle = THREE_clamp(1.15 - Math.abs(steer) * 0.9, 0.35, 1);
+      }
+    }
     const nitro = bend < 0.12 && c.boost > this.boostBias * 0.6 && skill > 0.85;
-    return { throttle, brake, steer, hand: false, nitro, reset: false, cam: false };
+    return { throttle, brake, steer: st, hand: false, nitro, reset: false, cam: false };
   }
 }
+
+/**
+ * Sim cars: a braking-aware speed profile for the next ~350 m. Walking back from the
+ * far end, each point's speed is capped by its corner radius (tyre grip plus downforce)
+ * and by how much the car can slow down before it, using only the grip the corner
+ * leaves over (the friction circle). Returns the speed to carry right now.
+ */
+AIDriver.prototype.simTarget = function (c, t, i, skill) {
+  const p = c.p, mu = p.mu * c.gripMul * (c.tyreGrip ? (c.tyreGrip(0) + c.tyreGrip(1)) / 2 : 1) * 0.88 * Math.min(1.04, skill);
+  const aero = (0.5 * 1.225 * p.clA) / p.mass;      // extra grip per v² from downforce
+  const span = 5, S = 3, ds = S * t.seg, top = c.spec.maxSpeed * 1.15;
+  let v2 = top * top;
+  for (let k = 180; k >= 0; k -= S) {
+    const j0 = t.wrap(i + k - span), j1 = t.wrap(i + k + span);
+    const ang = Math.acos(THREE_clamp(t.tx[j0] * t.tx[j1] + t.tz[j0] * t.tz[j1], -1, 1));
+    const curv = ang / (2 * span * t.seg);
+    const den = curv - mu * aero;
+    const vc2 = den > 1e-5 ? (mu * 9.81) / den : top * top;
+    const amax = mu * (9.81 + aero * v2), lat = v2 * curv;
+    const lon = Math.sqrt(Math.max(0.03 * amax * amax, amax * amax - lat * lat)) * 0.72;
+    v2 = Math.min(vc2, v2 + 2 * lon * ds);
+  }
+  return Math.sqrt(v2);
+};
 
 function THREE_clamp(v, a, b) { return v < a ? a : v > b ? b : v; }

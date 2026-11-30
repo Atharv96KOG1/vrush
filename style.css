@@ -214,3 +214,47 @@ table.results tr.me { background: rgba(8,217,214,.12); font-weight: 700; }
 
 .hud-banner { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); padding: 10px 26px; background: rgba(8,10,20,.72); border: 1px solid rgba(255,209,102,.5); color: var(--gold); font-family: 'Orbitron'; font-weight: 900; font-size: 22px; letter-spacing: 1px; white-space: nowrap; text-shadow: 0 2px 8px #000; }
 @media (max-width: 760px) { .hud-banner { font-size: 14px; padding: 6px 12px; } }
+
+/* ---------- Sim Mode ---------- */
+.btn.sim { border-left-color: #ff3355; background: linear-gradient(90deg, rgba(255,51,85,.18), rgba(255,255,255,.04)); }
+.card .spec { margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--gold); }
+.card h3 .swatch { margin-right: 6px; }
+.desc.small { font-size: 14px; margin-top: 12px; }
+.view.sim .hud-speed, .view.sim .hud-drift, .view.sim .speedlines, .view.sim .hud-power, .view.sim .hud-item, .view.sim .hud-combo { display: none !important; }
+.sim-hud { position: absolute; inset: 0; pointer-events: none; font-family: 'Orbitron'; color: #fff; }
+.sim-dash { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); width: 300px; padding: 10px 14px 12px; background: rgba(8,10,18,.72); border: 1px solid rgba(255,255,255,.14); border-radius: 10px; text-align: center; backdrop-filter: blur(4px); }
+.sim-leds { display: flex; justify-content: center; gap: 4px; margin-bottom: 6px; }
+.sim-leds i { width: 13px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.12); }
+.sim-leds i.g { background: #3ddc84; box-shadow: 0 0 6px #3ddc84; }
+.sim-leds i.r { background: #ff3355; box-shadow: 0 0 6px #ff3355; }
+.sim-leds i.b { background: #3a86ff; box-shadow: 0 0 8px #3a86ff; }
+.sim-row { display: flex; align-items: center; justify-content: space-between; }
+.sim-gear { font-size: 54px; font-weight: 900; line-height: 1; min-width: 70px; }
+.sim-assist { font-size: 12px; font-weight: 700; padding: 3px 7px; border-radius: 4px; background: rgba(255,255,255,.1); color: #9aa3c7; }
+.sim-assist.on { background: #ffd166; color: #111; }
+.sim-assist.off { opacity: .3; text-decoration: line-through; }
+.sim-speed { font-size: 13px; color: #cfd5ff; margin-top: 2px; }
+.sim-speed b { font-size: 26px; color: #fff; font-style: italic; }
+.sim-rpm { height: 5px; margin-top: 6px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; }
+.sim-rpm i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #3ddc84 0 60%, #ffd166 80%, #ff3355); }
+.sim-tyres { position: absolute; right: 18px; bottom: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; padding: 10px 12px 8px; background: rgba(8,10,18,.72); border: 1px solid rgba(255,255,255,.14); border-radius: 10px; }
+.sim-tyres .tyre { width: 44px; height: 58px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 2px solid rgba(0,0,0,.5); transition: background .4s; }
+.sim-tyres .tyre b { font-size: 15px; }
+.sim-tyres .tyre small { font-size: 10px; opacity: .85; }
+.tyre.cold { background: #2a5bd7; } .tyre.warm { background: #2fa7a0; } .tyre.ok { background: #2f9e4f; } .tyre.hot { background: #d98a1c; } .tyre.over { background: #d7263d; }
+.sim-tlabel { grid-column: 1 / 3; text-align: center; font-size: 9px; letter-spacing: 1px; color: #9aa3c7; }
+.sim-g { position: absolute; right: 168px; bottom: 30px; width: 84px; height: 84px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: radial-gradient(circle, transparent 0 20px, rgba(255,255,255,.12) 21px, transparent 22px), rgba(8,10,18,.6); }
+.sim-g i { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #ffd166; box-shadow: 0 0 8px #ffd166; }
+.sim-timing { position: absolute; top: 14px; right: 20px; min-width: 230px; padding: 10px 14px; text-align: right; background: rgba(8,10,18,.72); border: 1px solid rgba(255,255,255,.14); border-radius: 10px; }
+.sim-delta { font-size: 30px; font-weight: 900; font-style: italic; color: #cfd5ff; }
+.sim-delta.slow { color: #ff4d6d; } .sim-delta.fast { color: #3ddc84; }
+.sim-cur { font-size: 20px; margin-top: 2px; }
+.sim-sectors { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+.sim-sectors span { font-size: 11px; padding: 3px 6px; border-radius: 4px; background: rgba(255,255,255,.08); }
+.sim-sectors span.purple { background: #8a2be2; } .sim-sectors span.green { background: #2f9e4f; } .sim-sectors span.yellow { background: #c9a227; color: #111; }
+.sim-best { font-size: 12px; color: #9aa3c7; margin-top: 6px; white-space: pre; }
+@media (max-width: 760px) {
+  .sim-dash { width: 220px; bottom: 8px; } .sim-gear { font-size: 38px; }
+  .sim-g { display: none; } .sim-tyres { transform: scale(.75); transform-origin: bottom right; }
+  .sim-timing { transform: scale(.8); transform-origin: top right; }
+}

@@ -21,8 +21,10 @@ export class ChaseCam {
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
     const sp = Math.min(1.3, Math.abs(c.fwdSpeed) / c.spec.maxSpeed);
     if (this.mode === 2) {
-      cam.position.set(c.pos.x + fx * 0.3, c.pos.y + 1.25, c.pos.z + fz * 0.3);
-      this.look.set(c.pos.x + fx * 30, c.pos.y + 1.0, c.pos.z + fz * 30);
+      // Cockpit/hood view; sim cars put the camera at the driver's eyes.
+      const eye = c.spec.eye ?? { y: 1.25, z: 0.3 };
+      cam.position.set(c.pos.x + fx * eye.z, c.pos.y + eye.y, c.pos.z + fz * eye.z);
+      this.look.set(c.pos.x + fx * 30, c.pos.y + eye.y - 0.25, c.pos.z + fz * 30);
     } else {
       const big = c.mesh?.scale.x > 1.05 ? c.mesh.scale.x : 1;
       const dist = (this.mode === 0 ? 6.8 + sp * 1.6 : 10.5 + sp * 2.5) * big;

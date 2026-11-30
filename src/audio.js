@@ -48,8 +48,17 @@ export class EngineSound {
     this.sub.start();
   }
 
-  update(speedRatio, throttle, nitro) {
+  /** rpm01: real engine speed (0..1 of redline) for sim cars; otherwise a gearbox is faked from speed. */
+  update(speedRatio, throttle, nitro, rpm01 = null) {
     if (!this.ok) return;
+    if (rpm01 != null) {
+      const t = ctx.currentTime, f = 45 + Math.min(1.05, rpm01) * 260;
+      this.osc.frequency.setTargetAtTime(f, t, 0.02);
+      this.sub.frequency.setTargetAtTime(f * 0.5, t, 0.02);
+      this.filter.frequency.setTargetAtTime(600 + throttle * 2200, t, 0.05);
+      this.gain.gain.setTargetAtTime(0.05 + throttle * 0.08, t, 0.06);
+      return;
+    }
     // Fake a 6-speed gearbox: rpm climbs within each gear band then drops on shift.
     const r = Math.max(0, Math.min(1.25, speedRatio));
     const gears = 6;

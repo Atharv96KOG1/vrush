@@ -190,9 +190,9 @@ export class Action {
     });
     tex.repeat.set(2, 2);
     const hard = !!TRACKS[s.cfg.track]?.hard;
-    this.ramps = s.solo ? [] : pickRamps(s.track, s.pads, hard ? 3 : 2);
+    this.ramps = s.solo || s.cfg.sim ? [] : pickRamps(s.track, s.pads, hard ? 3 : 2);
     for (const r of this.ramps) s.scene.add(rampMesh(s.track, r, tex));
-    this.obstacles = s.solo ? [] : pickObstacles(s.track, [...s.pads.map(p => p.i), ...this.ramps.map(r => r.i)], hard ? 14 : 5);
+    this.obstacles = s.solo || s.cfg.sim ? [] : pickObstacles(s.track, [...s.pads.map(p => p.i), ...this.ramps.map(r => r.i)], hard ? 14 : 5);
     for (const o of this.obstacles) s.scene.add(obstacleMesh(s.track, o));
 
     this.cops = [];

@@ -14,6 +14,13 @@ const DIRECT_TIMEOUT = 9000;
 const PREFIX = 'velocity-rush-room-';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const MAX_PLAYERS = 6;
+const HEARTBEAT = 2000;   // ms between keep-alive messages
+const TIMEOUT = 12000;    // ms of silence before a connection counts as dead
+
+import { onTick } from './ticker.js';
+import { CLOUD_RELAY } from './config.js';
+
+const cloudUrl = code => `${CLOUD_RELAY.replace(/\/$/, '')}/room/${code}`;
 
 const loading = {};
 function loadScript(url, global) {
@@ -52,13 +59,13 @@ class FakeConn extends Emitter {
   close() { if (!this.open) return; this.open = false; this.closeFn?.(); this.emit('close'); }
 }
 
-function openSocket(url) {
+function openSocket(url, what = 'Local server') {
   return new Promise((resolve, reject) => {
     let ws;
     try { ws = new WebSocket(url); } catch (e) { reject(e); return; }
-    const t = setTimeout(() => { ws.close(); reject(new Error('Local server not reachable.')); }, 4000);
+    const t = setTimeout(() => { ws.close(); reject(new Error(`${what} not reachable.`)); }, 6000);
     ws.onopen = () => { clearTimeout(t); resolve(ws); };
-    ws.onerror = () => { clearTimeout(t); reject(new Error('Local server not reachable. Start the game with python3 serve.py.')); };
+    ws.onerror = () => { clearTimeout(t); reject(new Error(what === 'Local server' ? 'Local server not reachable. Start the game with python3 serve.py.' : `${what} not reachable.`)); };
   });
 }
 
@@ -153,6 +160,10 @@ const RELAY = new Set(['s', 'pw', 'wk', 'sw', 'box', 'use', 'hz', 'mh', 'mt', 'b
 export class NetHost extends Emitter {
   /** Internet room: listens for direct (WebRTC) and cloud-relay joins under the same code. */
   static async create(me) {
+    // The 443 relay works on nearly every network, so prefer it when it's set up.
+    if (CLOUD_RELAY) {
+      try { return await NetHost.createRelay(me, true); } catch { /* fall back to direct connections */ }
+    }
     let code = makeCode(), peer = null, cloud = null;
     try {
       await loadPeer();
@@ -190,16 +201,26 @@ export class NetHost extends Emitter {
 
   get relayReady() { return this.peers.some(p => p instanceof CloudHostPeer); }
 
-  static async createRelay(me) {
-    const ws = await openSocket(relayUrl());
-    const code = await new Promise((resolve, reject) => {
-      ws.onmessage = e => { const m = JSON.parse(e.data); if (m.op === 'hosted') resolve(m.code); };
-      ws.onclose = () => reject(new Error('Local server closed the connection.'));
-      ws.send(JSON.stringify({ op: 'host' }));
-    });
-    const host = new NetHost(new RelayHostPeer(ws), code, me);
-    host.transport = 'lan';
-    return host;
+  /** cloud: use the Cloudflare relay (rooms keyed by a code we pick); otherwise serve.py's LAN relay. */
+  static async createRelay(me, cloud = false) {
+    for (let tries = 0; tries < 3; tries++) {
+      const pick = makeCode();
+      const ws = await openSocket(cloud ? cloudUrl(pick) : relayUrl(), cloud ? 'Online relay' : 'Local server');
+      const code = await new Promise((resolve, reject) => {
+        ws.onmessage = e => {
+          const m = JSON.parse(e.data);
+          if (m.op === 'hosted') resolve(m.code);
+          else if (m.op === 'error') resolve(null);
+        };
+        ws.onclose = () => reject(new Error(`${cloud ? 'Online relay' : 'Local server'} closed the connection.`));
+        ws.send(JSON.stringify({ op: 'host' }));
+      });
+      if (!code) { ws.close(); continue; }   // code already taken: try another
+      const host = new NetHost(new RelayHostPeer(ws), code, me);
+      host.transport = cloud ? 'relay' : 'lan';
+      return host;
+    }
+    throw new Error('Could not create a room on the online relay. Try again.');
   }
 
   constructor(peer, code, me) {
@@ -216,6 +237,15 @@ export class NetHost extends Emitter {
     this.inRace = false;
     this.peers = [];
     this.addPeer(peer);
+    // Keep-alive: ping clients, and drop any that have gone silent (closed laptop, lost Wi-Fi).
+    let last = 0;
+    this.stopTick = onTick(() => {
+      const now = Date.now();
+      if (now - last < HEARTBEAT) return;
+      last = now;
+      this.broadcast({ t: 'hb' });
+      for (const c of [...this.conns.values()]) if (now - c.lastSeen > TIMEOUT) { this.drop(c); try { c.close(); } catch { /* already gone */ } }
+    });
   }
 
   addPeer(peer) {
@@ -227,7 +257,10 @@ export class NetHost extends Emitter {
   }
 
   accept(conn) {
+    conn.lastSeen = Date.now();
     conn.on('data', msg => {
+      conn.lastSeen = Date.now();
+      if (msg.t === 'hb') return;
       if (msg.t === 'hello') {
         if (this.players.length >= MAX_PLAYERS || this.inRace) {
           conn.send({ t: 'reject', reason: this.inRace ? 'A race is in progress. Try again in a moment.' : 'Room is full.' });
@@ -277,13 +310,23 @@ export class NetHost extends Emitter {
 
   setSettings(s) { this.settings = s; this.syncLobby(); }
   updateMe(me) { Object.assign(this.players[0], me); this.syncLobby(); }
-  close() { this.closed = true; this.broadcast({ t: 'closed' }); setTimeout(() => this.peers.forEach(p => p.destroy()), 200); }
+  close() { this.closed = true; this.stopTick?.(); this.broadcast({ t: 'closed' }); setTimeout(() => this.peers.forEach(p => p.destroy()), 200); }
 }
 
 export class NetClient extends Emitter {
   /** Local relay (when served by serve.py), then a direct connection, then the cloud relay. */
   static async join(code, me, status = () => {}) {
     code = code.trim().toUpperCase();
+    if (CLOUD_RELAY) {
+      try {
+        status('Connecting through the online relay…');
+        const c = await NetClient.joinRelay(code, me, cloudUrl(code));
+        c.transport = 'relay';
+        return c;
+      } catch (e) {
+        if (e.fatal) throw e;
+      }
+    }
     if (location.protocol === 'http:') {
       try {
         status('Looking for the room on this network…');
@@ -342,8 +385,8 @@ export class NetClient extends Emitter {
     });
   }
 
-  static async joinRelay(code, me) {
-    const ws = await openSocket(relayUrl());
+  static async joinRelay(code, me, url = relayUrl()) {
+    const ws = await openSocket(url, url === relayUrl() ? 'Local server' : 'Online relay');
     return new Promise((resolve, reject) => {
       const conn = new FakeConn(d => ws.readyState === 1 && ws.send(JSON.stringify({ op: 'up', d })), () => ws.close());
       const peer = { destroy: () => ws.close(), on() {} };
@@ -414,14 +457,23 @@ export class NetClient extends Emitter {
     this.localId = id;
     this.players = [];
     this.settings = null;
+    this.lastHost = Date.now();
+    let last = 0;
+    this.stopTick = onTick(() => {
+      const now = Date.now();
+      if (now - last >= HEARTBEAT) { last = now; this.send({ t: 'hb' }); }
+      if (now - this.lastHost > TIMEOUT && !this.lost) { this.lost = true; this.emit('closed', 'Lost connection to the host (no response for 12 seconds).'); }
+    });
     conn.on('data', msg => {
+      this.lastHost = Date.now();
+      if (msg.t === 'hb') return;
       if (msg.t === 'lobby') {
         this.players = msg.players;
         this.settings = msg.settings;
         this.emit('lobby');
         return;
       }
-      if (msg.t === 'closed') { this.emit('closed'); return; }
+      if (msg.t === 'closed') { this.emit('closed', 'The host closed the room.'); return; }
       this.emit('msg', msg);
     });
     conn.on('close', () => this.emit('closed'));
@@ -429,5 +481,5 @@ export class NetClient extends Emitter {
 
   send(msg) { if (this.conn.open) this.conn.send(msg); }
   updateMe(me) { this.send({ t: 'me', car: me.car, power: me.power, paint: me.paint }); }
-  close() { this.peer.destroy(); }
+  close() { this.stopTick?.(); this.peer.destroy(); }
 }

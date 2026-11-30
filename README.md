@@ -25,6 +25,7 @@ Story campaign · Meteor Storm · Mega Car · weapons & mystery boxes · jumps &
 - [Screenshots](#screenshots)
 - [Quick start](#quick-start)
 - [Game modes](#game-modes)
+- [Sim Racing](#sim-racing)
 - [Super powers](#super-powers)
 - [Jumps, flips and mystery boxes](#jumps-flips-and-mystery-boxes)
 - [Takedowns, stunts and police](#takedowns-stunts-and-police)
@@ -39,6 +40,7 @@ Story campaign · Meteor Storm · Mega Car · weapons & mystery boxes · jumps &
 
 - **Runs anywhere, installs nothing.** Plain ES modules and Three.js from a CDN. No bundler, no `npm install`.
 - **Tuned arcade handling.** 120 Hz fixed-step physics with grip, slip-angle limited drifting, nitro and slope gravity.
+- **Sim Racing mode.** A separate simulation model at 480 Hz: Pacejka tyres, friction circle, load transfer, downforce, a real gearbox, ABS / TC, tyre temperatures and wear, plus live delta, sectors and a telemetry HUD. Three cars, two Grand Prix circuits, hotlaps against your ghost or single-class races, online too.
 - **Eight modes.** Story campaign, quick race, knockout, challenges, open world, split-screen and online play.
 - **1v1, 2v2, 3v3 and 6-car free-for-all**, with team scoring and AI teammates or rivals.
 - **Jump and flip.** Press `F` to jump. In the air, flip, spin and barrel-roll with your own keys, and land wheels-down or crash.
@@ -118,6 +120,7 @@ Open **http://localhost:8000**.
 | Mode | Description |
 |---|---|
 | **Story Mode** | 8 chapters with characters and briefings: duel the local hotshot, team up in the canyon, take on the Neon Syndicate and its boss Vex, then win the Grand Prix. Each win unlocks the next chapter. |
+| **Sim Racing** | Simulation handling on GP circuits. Hotlap against your ghost or race 5 AI in the same car. See [Sim Racing](#sim-racing). |
 | **Quick Race** | Any track, 1v1 / 2v2 / 3v3 / 6-car FFA, 1–5 laps, three AI difficulties, powers on or off. |
 | **Knockout** | The last car is eliminated every lap until one remains. |
 | **Local Multiplayer** | 2-player split-screen, as rivals or co-op teammates against AI. |
@@ -142,6 +145,34 @@ Open **http://localhost:8000**.
 - **Glacier Run (hard):** 13 m wide snowy pass with low grip, falling snow, 3 ramps, 14 roadblocks
 
 Progress, including credits, cars, powers, story chapters, challenge bests and open-world collectibles, is saved in your browser's `localStorage`.
+
+## Sim Racing
+
+Sim Racing is a second driving model, built for people who want lap times to come from braking points and tyre management instead of nitro. Arcade modes are untouched.
+
+**The physics** (`src/simcar.js`) is a two-axle vehicle model stepped 4 times per physics tick (480 Hz):
+
+- **Tyres:** a Pacejka "magic formula" lateral curve per axle that peaks at each car's peak slip angle and keeps about 80% grip past it, load sensitivity, and a friction circle that shares grip between cornering, braking and drive.
+- **Weight transfer** front to rear under braking and acceleration, plus **aero** downforce (split front/rear) and drag.
+- **Engine and gearbox:** a torque curve, rev limiter, real gear ratios with shift time, automatic or manual (`E` up, `Q` down).
+- **Brakes** with front/rear bias. Lock the fronts without ABS and the car goes straight on.
+- **Driving aids:** ABS, traction control and a steering assist that keeps the front tyres at their grip peak relative to where the car is travelling, so keyboard players can still catch slides. Each one can be turned off.
+- **Tyre temperature and wear** per corner: tyres heat from slip, cool with airflow, and grip best around 85–100 °C. *Realism* sets how much that matters (Casual ignores it, Full punishes cold or cooked tyres).
+- **Surfaces:** gravel traps around both circuits scrub speed and grip.
+
+| Car | Mass | Character |
+|---|---|---|
+| **VR-F26 Formula** | 798 kg | Open-wheeler with huge downforce and brakes. Brutal under braking, needs warm tyres. Cockpit view with steering-wheel rev lights. |
+| **VR-GT3 Evo** | 1,300 kg | V8 GT racer. Stable and forgiving, made for long races. |
+| **Corsa 76 Classic** | 1,150 kg | 1970s coupe, narrow tyres, no downforce, 5-speed. Slides at the slightest provocation. |
+
+**Circuits:** *Monteverde GP* (fast esses and long straights) and *Dunes International* (two big braking zones and a technical infield), both with wide gravel run-off.
+
+**HUD:** gear and shift lights, speed and rpm, ABS / TC activity, four tyre boxes coloured by temperature with wear, a G-meter, and timing with a live delta to your best lap and purple / green / yellow sectors. Best laps are saved per circuit and car, and hotlaps race your ghost.
+
+**AI drivers** plan speed with a braking-aware profile: corner speed from radius, grip and downforce, and braking distance from the grip a corner leaves over. They catch slides with opposite lock and feed the throttle in on exit.
+
+Online rooms have a **Physics** switch: everyone drives the same sim car, with each player's own aids.
 
 ## Super powers
 
@@ -281,6 +312,8 @@ Rivals pick up and fire items too. Watch for **MISSILE INCOMING!**
 
 Drifting fills the nitro bar. Driving off the tarmac costs speed.
 
+In **Sim Racing**, `Space` is the handbrake, `E` / `Q` shift up / down with manual gears (gamepad LB / Back), and nitro, jumps, items, powers and rewind are off. Press `C` for the cockpit view.
+
 ## Online multiplayer
 
 Open **Online Multiplayer**, enter a name, and pick a connection type:
@@ -295,12 +328,16 @@ When joining, the game tries the local relay first and then the internet. The ho
 **How it works**
 
 - **Star topology.** Clients connect to the host, and the host relays messages to everyone else.
-- **Local authority.** Each browser simulates its own car and broadcasts its state 20 times a second. Remote cars are smoothed and extrapolated between updates.
+- **Local authority.** Each browser simulates its own car and broadcasts timestamped state 20 times a second.
+- **Snapshot interpolation.** Remote cars are drawn 120 ms in the past, interpolating between real snapshots on a per-sender clock, so they move smoothly through packet jitter instead of jumping. Short gaps are extrapolated for up to 0.2 s.
+- **Background tabs keep racing.** A Web Worker timer keeps simulating and sending state while a tab is hidden or the browser throttles it, so switching tabs no longer freezes your car for everyone else.
+- **Heartbeats.** Host and clients ping every 2 s. A peer that goes silent for 12 s is dropped with a clear message instead of leaving the race stuck.
 - **Host authority.** The host simulates the AI and the police, runs knockout eliminations and decides when the race ends, so every player sees the same results.
 - **Ownership.** Each browser decides pickups, item hits, landings and crashes for the cars it owns, then broadcasts the result. Everyone sees the same mystery boxes, missiles, mines, wrecks and stunts.
 - **Lobby toggles.** The host can turn mystery boxes and police on or off.
 - **Slow motion** is local-only, so it's turned off online.
 - **Powers as events.** When a power fires, every browser plays the effect and applies it to the cars it owns.
+- **Secure relay (optional).** `relay-worker/` is a Cloudflare Worker that relays rooms over `wss://` on port 443, which works on networks that block peer-to-peer and the MQTT ports. Deploy it to a free Cloudflare account and put its URL in `src/config.js` (see `relay-worker/README.md`); hosts and joiners then use it first.
 - **Transports.** Internet rooms first try WebRTC data channels through [PeerJS](https://peerjs.com/) (direct, lowest latency). If a strict router, mobile hotspot or office network blocks that, the joiner falls back to a cloud relay: public MQTT brokers over secure WebSockets (EMQX, HiveMQ, Mosquitto). LAN rooms use the WebSocket relay in `serve.py`. Game traffic on the public relay is not encrypted end to end, so don't put personal information in player names.
 
 > [!TIP]
@@ -313,12 +350,15 @@ velocity-rush/
 ├── index.html            Entry page and import map
 ├── style.css             Menus, HUD and overlays
 ├── serve.py              No-cache static server + LAN WebSocket relay
+├── relay-worker/         Optional Cloudflare Worker room relay (wss:// on port 443)
 ├── stamp.py              Stamps a content-hash version on every module URL (run before each commit)
 ├── docs/screenshots/     README images
 └── src/
     ├── main.js           Bootstrap
     ├── game.js           Renderer, bloom pipeline, 120 Hz fixed-step loop, split-screen viewports
     ├── car.js            Car mesh and arcade vehicle physics
+    ├── simcar.js         Sim Racing vehicle model (tyres, load transfer, aero, gearbox, ABS/TC, temperatures) and the open-wheel car body
+    ├── simhud.js         Lap timer with live delta and sectors, Sim Racing telemetry HUD
     ├── track.js          Spline roads: sampling, nearest-point queries, road / kerb / wall meshes
     ├── ai.js             Look-ahead steering with bend-aware braking
     ├── powers.js         Super power definitions, charging, activation, AI usage
@@ -336,7 +376,10 @@ velocity-rush/
     ├── session-race.js   Circuit races: grid, laps, ranking, teams, knockout, goals, network sync
     ├── session-world.js  Open world: terrain, road network, collisions, events, traffic
     ├── session-menu.js   Showroom scene behind the menus
-    ├── net.js            Rooms over PeerJS (internet) or the WebSocket relay (LAN)
+    ├── net.js            Rooms over the cloud relay, PeerJS, public MQTT brokers or the LAN WebSocket relay; heartbeats
+    ├── netsync.js        Network clock and snapshot interpolation for remote cars
+    ├── ticker.js         Worker timer that keeps online races running in background tabs
+    ├── config.js         Optional Cloudflare relay URL
     ├── env.js            Sky, clouds, mountains, lighting, scenery, grandstands, billboards
     ├── hud.js            HUD overlay and minimap
     ├── ui.js             Menus, story, garage, powers, lobby, pause and results screens

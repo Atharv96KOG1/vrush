@@ -7,6 +7,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SpeedShader, SanitizeShader } from './post.js';
 import { MenuSession } from './session-menu.js';
 import { music } from './music.js';
+import { onTick } from './ticker.js';
 import { save, persist } from './save.js';
 
 // Physics runs on a fixed step so car handling is identical at any frame rate.
@@ -46,6 +47,7 @@ export class Game {
     this.paused = false;
     this.acc = 0;
     this.last = performance.now();
+    this.lastFrameAt = this.last;
 
     music.muted = save.music === false;
     addEventListener('keydown', e => {
@@ -59,6 +61,9 @@ export class Game {
       if (e.code === 'Escape' && this.session.pausable && !this.session.over) this.ui.togglePause();
     });
     r.setAnimationLoop(() => this.frame());
+    // Hidden tab: no animation frames, so keep online races simulating from a worker timer.
+    // Also covers windows the browser throttles without reporting them hidden (minimised, covered).
+    onTick(() => { if (this.session.net && (document.hidden || performance.now() - this.lastFrameAt > 150)) this.backgroundStep(); });
   }
 
   setSession(s) {
@@ -72,6 +77,7 @@ export class Game {
 
   frame() {
     const now = performance.now();
+    this.lastFrameAt = now;
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const s = this.session;
@@ -84,6 +90,18 @@ export class Game {
     }
     if (music.on) music.set(s === this.menu || this.paused || s.over ? 0.3 : 1, s.post?.speed ?? 0);
     this.render(s);
+  }
+
+  backgroundStep() {
+    const now = performance.now(), s = this.session;
+    const dt = Math.min(0.25, (now - this.last) / 1000);
+    this.last = now;
+    if (this.paused) return;
+    this.acc += dt;
+    let n = 0;
+    while (this.acc >= STEP && n < 40) { s.update(STEP); this.acc -= STEP; n++; }
+    if (n === 40) this.acc = 0;
+    s.backgroundFrame?.(dt);
   }
 
   render(s) {

@@ -1,4 +1,4 @@
-import { CARS, TRACKS, STORY, CHALLENGES, DIFFICULTY, carById } from './data.js';
+import { CARS, SIM_CARS, TRACKS, STORY, CHALLENGES, DIFFICULTY, carById } from './data.js';
 import { save, persist } from './save.js';
 import { RaceSession, fmtTime, TEAM_SIZE, TEAM_COLORS, FFA_COLORS } from './session-race.js';
 import { NetHost, NetClient, MAX_PLAYERS } from './net.js';
@@ -85,6 +85,7 @@ export class UI {
       <div class="menu">
         <button class="btn primary" data-go="showStory">Story Mode<small>${save.story >= STORY.length ? 'Completed — replay any chapter' : `Chapter ${chapter} of ${STORY.length}`}</small></button>
         <button class="btn" data-go="showQuick">Quick Race<small>1v1 · 2v2 · 3v3 · 6-car free-for-all vs AI</small></button>
+        <button class="btn sim" data-go="showSim">Sim Racing<small>Real tyre physics · telemetry · GP circuits · hotlaps</small></button>
         <button class="btn" data-go="showLocal">Local Multiplayer<small>2 players, split-screen, same keyboard or gamepads</small></button>
         <button class="btn alt" data-go="showOnline">Online Multiplayer<small>Up to ${MAX_PLAYERS} players over the internet · room codes</small></button>
         <button class="btn" data-go="showChallenges">Challenges<small>Time trial · Drift · Knockout</small></button>
@@ -167,6 +168,61 @@ export class UI {
     };
   }
 
+  // ---------- Sim Racing ----------
+
+  showSim() {
+    this.toMenu();
+    const st = save.sim ??= { car: 'sim-gt3', track: 'monteverde', mode: 'hotlap', laps: 3, diff: 'normal', weather: 'clear', realism: 'standard', abs: true, tc: true, autoGear: true, steer: true };
+    const simTracks = Object.entries(TRACKS).filter(([, t]) => t.sim);
+    if (!TRACKS[st.track]?.sim) st.track = simTracks[0][0];
+    const chips = (key, opts, fmt = v => v) => opts.map(v =>
+      `<button class="chip ${st[key] === v ? 'on' : ''}" data-k="${key}" data-v="${v}">${fmt(v)}</button>`).join('');
+    const toggle = (key, label) => `<button class="chip ${st[key] ? 'on' : ''}" data-t="${key}">${label} ${st[key] ? 'ON' : 'OFF'}</button>`;
+    const REAL = { casual: 'Casual · no tyre temps or wear', standard: 'Standard · temps and wear', full: 'Full · cold tyres bite, wear matters' };
+    const node = this.mount(`<div class="screen">${this.credits()}
+      <div class="h2">SIM RACING</div>
+      <div class="desc">Simulation handling: a real tyre model, weight transfer, downforce, a gearbox, brake bias and tyre temperatures. No powers, no nitro, no weapons. Just you, the car and the lap time.</div>
+      <div class="label">Car</div>
+      <div class="cards" style="max-width:820px;margin-top:0">${SIM_CARS.map(c => `
+        <button class="card ${st.car === c.id ? 'sel' : ''}" data-car="${c.id}"><h3><span class="swatch" style="background:${hex(c.color)}"></span>${c.name}</h3><p>${c.desc}</p>
+        <p class="spec">${c.phys.mass} kg · ${c.phys.redline.toLocaleString()} rpm · ${c.phys.gears.length} gears · downforce ${c.phys.clA >= 3 ? 'very high' : c.phys.clA >= 1 ? 'high' : 'none'}</p></button>`).join('')}</div>
+      <div class="label">Circuit</div>
+      <div class="cards" style="max-width:820px;margin-top:0">${simTracks.map(([id, t]) => `
+        <button class="card ${st.track === id ? 'sel' : ''}" data-track="${id}"><h3>${t.name}</h3><p>${t.desc}</p>${save.simBest?.[`${id}-${st.car}`] ? `<p class="spec">Your best lap: ${fmtTime(save.simBest[`${id}-${st.car}`])}</p>` : ''}</button>`).join('')}</div>
+      <div class="label">Session</div>
+      <div class="chips">${chips('mode', ['hotlap', 'race'], v => v === 'hotlap' ? '⏱ HOTLAP · race your ghost' : '🏁 RACE · 6 cars, same class')}</div>
+      <div class="label">Laps</div>
+      <div class="chips">${chips('laps', [1, 3, 5, 10])}</div>
+      ${st.mode === 'race' ? `<div class="label">AI Difficulty</div><div class="chips">${chips('diff', ['easy', 'normal', 'hard'], v => v.toUpperCase())}</div>` : ''}
+      <div class="label">Conditions</div>
+      <div class="chips">${chips('weather', ['clear', 'sunset', 'rain'], v => `${WEATHER[v].icon} ${v === 'rain' ? 'Wet · 18% less grip' : WEATHER[v].label}`)}</div>
+      <div class="label">Realism</div>
+      <div class="chips">${chips('realism', ['casual', 'standard', 'full'], v => REAL[v])}</div>
+      <div class="label">Driving Aids</div>
+      <div class="chips">${toggle('abs', 'ABS')}${toggle('tc', 'Traction Control')}${toggle('autoGear', 'Auto Gears')}${toggle('steer', 'Steering Assist')}</div>
+      <div class="desc small">Manual gears: <kbd>E</kbd> up, <kbd>Q</kbd> down (gamepad LB / Back). <kbd>C</kbd> cycles cameras, including the cockpit. Steering assist keeps the front tyres at their grip peak, which suits keyboards.</div>
+      <div class="row">
+        <button class="btn primary inline" data-start>Go To Track</button>
+        <button class="btn inline" data-go="showMain">Back</button>
+      </div></div>`);
+    const again = () => { persist(); this.showSim(); };
+    node.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { st[b.dataset.k] = b.dataset.k === 'laps' ? Number(b.dataset.v) : b.dataset.v; again(); });
+    node.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { st[b.dataset.t] = !st[b.dataset.t]; again(); });
+    node.querySelectorAll('[data-car]').forEach(b => b.onclick = () => { st.car = b.dataset.car; again(); });
+    node.querySelectorAll('[data-track]').forEach(b => b.onclick = () => { st.track = b.dataset.track; again(); });
+    node.querySelector('[data-start]').onclick = () => {
+      persist();
+      this.startRace({
+        title: st.mode === 'hotlap' ? 'Sim · Hotlap' : 'Sim · Race',
+        sim: true, type: st.mode === 'hotlap' ? 'timeTrial' : 'race', track: st.track, format: 'ffa', laps: st.laps,
+        difficulty: DIFFICULTY[st.diff], weather: st.weather,
+        humans: [{ car: st.car, name: save.name ?? 'YOU', color: carById(st.car).color }],
+        assists: { abs: st.abs, tc: st.tc, autoGear: st.autoGear, steer: st.steer }, realism: st.realism,
+        powers: false, items: false, police: false, chaos: false,
+      });
+    };
+  }
+
   startRace(cfg) {
     this.root.innerHTML = '';
     this.pauseOpen = false;
@@ -226,12 +282,12 @@ export class UI {
     if (this.net) this.leaveNet();
     this.net = net;
     if (net.role === 'host') {
-      net.setSettings(this.netSettings ??= { track: 'harbor', mode: 'race', format: 'ffa', laps: 3, diff: 'normal', powers: true, fill: true, weather: 'clear', items: true, police: false, chaos: false });
+      net.setSettings(this.netSettings ??= { track: 'harbor', mode: 'race', format: 'ffa', laps: 3, diff: 'normal', powers: true, fill: true, weather: 'clear', items: true, police: false, chaos: false, sim: false, realism: 'standard' });
     }
     this.netOff = [
       net.on('lobby', () => { if (this.inLobby) this.showLobby(); }),
       net.on('msg', m => { if (m.t === 'start') this.startOnline(m); else if (m.t === 'lobbyBack' && !this.inLobby) this.showLobby(); }),
-      net.on('closed', () => this.netLost('The host closed the room.')),
+      net.on('closed', reason => this.netLost(reason ?? 'The host closed the room.')),
     ];
     this.showLobby();
   }
@@ -269,7 +325,7 @@ export class UI {
     const tooMany = f => TEAM_SIZE[f] && players.length > TEAM_SIZE[f] * 2;
     const node = this.mount(`<div class="screen full">${this.credits()}
       <div class="h2">LOBBY</div>
-      <div class="room-code">ROOM <b>${net.code}</b> <button class="chip" data-copy>Copy</button> <span class="tag">${{ lan: 'LOCAL NETWORK · ' + esc(location.host), cloud: 'INTERNET · CLOUD RELAY', p2p: net.role === 'host' ? (net.relayReady ? 'INTERNET · DIRECT + RELAY' : 'INTERNET · DIRECT') : 'INTERNET · DIRECT' }[net.transport]}</span></div>
+      <div class="room-code">ROOM <b>${net.code}</b> <button class="chip" data-copy>Copy</button> <span class="tag">${{ lan: 'LOCAL NETWORK · ' + esc(location.host), relay: 'INTERNET · SECURE RELAY', cloud: 'INTERNET · CLOUD RELAY', p2p: net.role === 'host' ? (net.relayReady ? 'INTERNET · DIRECT + RELAY' : 'INTERNET · DIRECT') : 'INTERNET · DIRECT' }[net.transport]}</span></div>
       <div class="desc">${host ? 'Share this code with friends. Start when everyone is in.' : 'Waiting for the host to start the race…'}</div>
       <div class="label">Players ${players.length}/${MAX_PLAYERS}</div>
       <div class="players">${players.map(p => `<div class="player ${p.id === net.localId ? 'me' : ''}">
@@ -285,16 +341,20 @@ export class UI {
       ${st.mode === 'race' ? `<div class="label">Laps</div><div class="chips">${chips('laps', [1, 2, 3, 5])}</div>` : ''}
       <div class="label">AI</div>
       <div class="chips">${chips('fill', [true, false], v => v ? 'Fill empty slots with AI' : 'Players only', v => !v && TEAM_SIZE[st.format])}${chips('diff', ['easy', 'normal', 'hard'], v => v.toUpperCase())}</div>
+      <div class="label">Physics</div>
+      <div class="chips">${chips('sim', [false, ...SIM_CARS.map(c => c.id)], v => v ? `SIM · ${carById(v).name}` : 'ARCADE · your own cars')}</div>
+      ${st.sim ? `<div class="label">Sim Realism</div><div class="chips">${chips('realism', ['casual', 'standard', 'full'], v => v.toUpperCase())}</div>
+      <div class="desc small">Everyone drives the same sim car. Each player's own driving aids (set in Sim Racing) apply.</div>` : ''}
       <div class="label">Weather</div>
       <div class="chips">${chips('weather', Object.keys(WEATHER), v => `${WEATHER[v].icon} ${WEATHER[v].label}`)}</div>
-      <div class="label">Super Powers</div>
+      ${st.sim ? '' : `<div class="label">Super Powers</div>
       <div class="chips">${chips('powers', [true, false], v => v ? 'ON' : 'OFF')}</div>
       <div class="label">Mystery Boxes & Weapons</div>
       <div class="chips">${chips('items', [true, false], v => v ? '🎁 ON' : 'OFF')}</div>
       <div class="label">Police</div>
       <div class="chips">${chips('police', [false, true], v => v ? '🚨 COPS ON' : 'NO POLICE')}</div>
       <div class="label">Chaos Mode</div>
-      <div class="chips">${chips('chaos', [false, true], v => v ? '☄️ METEOR STORM' : 'OFF')}</div>
+      <div class="chips">${chips('chaos', [false, true], v => v ? '☄️ METEOR STORM' : 'OFF')}</div>`}
       <div class="desc" style="margin-top:14px">${slots.total} cars on the grid${slots.ai ? ` (${slots.ai} AI)` : ''}.</div>
       <div class="row">
         ${host ? `<button class="btn primary inline" data-start ${slots.total < 2 || slots.ai < 0 ? 'disabled' : ''}>Start Race</button>` : ''}
@@ -307,6 +367,8 @@ export class UI {
       const k = b.dataset.k, raw = b.dataset.v;
       const v = k === 'laps' ? Number(raw) : raw === 'true' ? true : raw === 'false' ? false : raw;
       const next = { ...st, [k]: v };
+      // Switching to sim physics on an arcade track moves to a sim circuit.
+      if (k === 'sim' && v && !TRACKS[next.track]?.sim) next.track = Object.keys(TRACKS).find(id => TRACKS[id].sim);
       if (next.mode === 'knockout') next.format = 'ffa';
       if (TEAM_SIZE[next.format]) next.fill = true;
       this.netSettings = next;
@@ -330,8 +392,9 @@ export class UI {
   buildEntries(st, players) {
     const names = [...AI_NAMES].sort(() => Math.random() - 0.5);
     const rnd = a => a[Math.floor(Math.random() * a.length)];
-    const ai = (team, color) => ({ id: 'ai' + names.length, kind: 'ai', name: names.pop(), car: rnd(CARS).id, color, team, power: rnd(POWERS).id });
-    const human = (p, team) => ({ id: p.id, kind: 'player', name: p.name, car: p.car, color: p.paint, team, power: p.power });
+    // Sim races are single-class: every car on the grid is the chosen sim car.
+    const ai = (team, color) => ({ id: 'ai' + names.length, kind: 'ai', name: names.pop(), car: st.sim || rnd(CARS).id, color, team, power: rnd(POWERS).id });
+    const human = (p, team) => ({ id: p.id, kind: 'player', name: p.name, car: st.sim || p.car, color: p.paint, team, power: p.power });
     const n = TEAM_SIZE[st.format];
     if (n) {
       const A = [], B = [];
@@ -354,8 +417,10 @@ export class UI {
     this.lastOnline = msg;
     this.startRace({
       title: 'Online Race', type: st.mode, track: st.track, format: st.format,
-      laps: st.mode === 'knockout' ? 6 : st.laps, difficulty: DIFFICULTY[st.diff], powers: st.powers, weather: st.weather ?? 'clear',
-      items: st.items ?? true, police: !!st.police, chaos: !!st.chaos,
+      laps: st.mode === 'knockout' ? 6 : st.laps, difficulty: DIFFICULTY[st.diff], powers: !st.sim && st.powers, weather: st.weather ?? 'clear',
+      items: !st.sim && (st.items ?? true), police: !st.sim && !!st.police, chaos: !st.sim && !!st.chaos,
+      sim: !!st.sim, realism: st.realism ?? 'standard',
+      assists: st.sim ? { abs: save.sim?.abs ?? true, tc: save.sim?.tc ?? true, autoGear: save.sim?.autoGear ?? true, steer: save.sim?.steer ?? true } : undefined,
       humans: [this.me()], entries: msg.entries, net: this.net,
     });
   }
@@ -675,6 +740,7 @@ export class UI {
       ${showTeams ? `<div class="teamscore"><div style="background:var(--teamA)">BLUE ${res.teams.A}</div><div style="background:var(--teamB)">${res.teams.B} RED</div></div>` : ''}
       <table class="results"><tr><th>#</th><th>Driver</th><th>Time</th><th>Best lap</th>${res.type === 'drift' ? '<th>Drift</th>' : ''}</tr>${rows}</table>
       ${res.style ? `<div class="goal">🔥 Style ${res.style.toLocaleString()} pts → +${res.styleCredits.toLocaleString()} CR${res.ghostSaved ? '<br>👻 New best run saved as your ghost' : ''}</div>` : res.ghostSaved ? '<div class="goal">👻 New best run saved as your ghost</div>' : ''}
+      ${res.simBestLap != null ? `<div class="goal">⏱ Best lap ${fmtTime(res.simBestLap)}${res.simRecord ? ' · NEW PERSONAL BEST' : ''}</div>` : ''}
       <div class="goal">◆ +${res.credits.toLocaleString()} CR earned · Balance ${save.credits.toLocaleString()} CR${unlocked ? `<br>⭐ ${unlocked}` : ''}</div>
       <div class="row">
         ${next ? '<button class="btn primary inline" data-a="next">Next Chapter</button>' : ''}
@@ -693,7 +759,7 @@ export class UI {
       return;
     }
     node.querySelector('[data-a=retry]').onclick = () => this.startRace(cfg);
-    node.querySelector('[data-a=menu]').onclick = () => (cfg.storyIndex != null ? this.showStory() : cfg.challengeId ? this.showChallenges() : this.showMain());
+    node.querySelector('[data-a=menu]').onclick = () => (cfg.storyIndex != null ? this.showStory() : cfg.challengeId ? this.showChallenges() : cfg.sim ? this.showSim() : this.showMain());
     node.querySelector('[data-a=next]')?.addEventListener('click', () => this.briefing(cfg.storyIndex + 1));
   }
 }

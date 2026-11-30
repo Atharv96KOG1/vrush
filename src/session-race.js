@@ -16,6 +16,10 @@ import { GhostRecorder, GhostPlayer, loadGhost } from './ghost.js';
 import { unlock, count } from './achieve.js';
 import { Rewind, REWINDS } from './rewind.js';
 import { Action } from './action.js';
+import { NetClock, pushSnap, samplePose } from './netsync.js';
+import { SimCar } from './simcar.js';
+import { SimHUD, LapTimer } from './simhud.js';
+import { save, persist } from './save.js';
 import { Items } from './items.js';
 import { MeteorStorm } from './chaos.js';
 
@@ -53,6 +57,7 @@ export class RaceSession {
     this.net = cfg.net ?? null;
     this.authority = !this.net || this.net.role === 'host';
     this.netT = 0;
+    this.netClock = new NetClock();
     this.teamMode = !this.solo && !!TEAM_SIZE[cfg.format];
 
     const scene = this.scene = new THREE.Scene();
@@ -66,7 +71,9 @@ export class RaceSession {
     scene.add(groundMesh(th));
 
     const track = this.track = new Track(def.points, { width: def.width });
-    scene.add(track.buildMesh({ walls: true, wallGap: 3.5, night: th.night, wet: weather === 'rain' }));
+    track.wallGap = def.wallGap ?? 3.5;
+    this.wallGap = def.wallGap ?? 3.5;
+    scene.add(track.buildMesh({ walls: true, wallGap: this.wallGap, night: th.night, wet: weather === 'rain' }));
     scene.add(track.startGate());
 
     // Boost pads: glowing chevrons that scroll toward the driver.
@@ -108,7 +115,7 @@ export class RaceSession {
     // Ghost of the best run in solo events.
     if (this.solo && this.humans.length === 1 && !this.net) {
       this.recorder = new GhostRecorder();
-      const best = loadGhost(cfg.track, cfg.laps, cfg.type);
+      const best = loadGhost(cfg.track, cfg.laps, this.ghostType());
       if (best) this.ghost = new GhostPlayer(scene, best);
     }
 
@@ -124,7 +131,9 @@ export class RaceSession {
     this.minimap = new Minimap([track], 190);
     this.hud = new HUD(this.humans.length, {
       team: this.teamMode, minimap: this.minimap,
-      hint: this.humans.length === 2
+      hint: cfg.sim
+        ? `W/↑ throttle · S/↓ brake · A D steer · SPACE handbrake${cfg.assists?.autoGear === false ? ' · E shift up · Q shift down' : ''} · C camera (cockpit) · R reset to track · ESC pause`
+        : this.humans.length === 2
         ? 'P1: WASD · Space drift · L-Shift nitro · F jump · X item · E power    |    P2: Arrows · / drift · R-Shift nitro · ; jump · \' item · Enter power'
         : 'W/↑ gas · S/↓ brake · A D steer · SPACE drift · SHIFT nitro (2× shockwave) · F jump (air: W/S flip, A/D spin, SPACE+A/D roll) · X item · E power · Q rewind · ESC pause',
     });
@@ -150,7 +159,13 @@ export class RaceSession {
     if (cfg.chaos && !this.solo) this.meteors = new MeteorStorm(this, this.action);
 
     // Rewind: offline only (online races can't roll back other players), not in knockout.
-    if (!this.net && cfg.type !== 'knockout') this.rewind = new Rewind(this);
+    if (!this.net && cfg.type !== 'knockout' && !cfg.sim) this.rewind = new Rewind(this);
+    // Sim Mode telemetry: rev lights, gear, tyres, G-meter, sectors and live delta.
+    if (cfg.sim) this.humans.forEach((h, i) => {
+      if (!h.sim) return;
+      h.lapTimer = new LapTimer(this.track.N);
+      h.simHud = new SimHUD(this.hud.views[i].pos.parentElement);
+    });
 
     this.state = 'countdown';
     this.clock = 3.6;
@@ -205,11 +220,13 @@ export class RaceSession {
       let car;
       if (e.human >= 0) {
         const h = humanCfg[e.human];
-        const spec = tuneSpec(carById(h.car), h.tune);
-        car = new Car(spec, { name: h.name, team: e.team, human: true, player: e.human, color: h.color ?? spec.color });
+        const base = carById(h.car);
+        const spec = base.sim ? base : tuneSpec(base, h.tune);
+        car = this.makeCar(spec, { name: h.name, team: e.team, human: true, player: e.human, color: h.color ?? spec.color });
       } else {
-        const spec = CARS[Math.floor(Math.random() * CARS.length)];
-        car = new Car(spec, { name: e.name, team: e.team, color: e.color });
+        // Sim races are single-class: every AI drives the player's car model.
+        const spec = cfg.sim ? carById(humanCfg[0].car) : CARS[Math.floor(Math.random() * CARS.length)];
+        car = this.makeCar(spec, { name: e.name, team: e.team, color: cfg.sim ? FFA_COLORS[k % FFA_COLORS.length] : e.color });
       }
       const skill = car.isHuman ? 0.7 : (cfg.difficulty ?? 0.95) * (0.96 + Math.random() * 0.06) + (e.name === cfg.rival ? 0.03 : 0);
       this.addCar(car, k, entries.length, skill);
@@ -227,7 +244,8 @@ export class RaceSession {
     const { cfg, net } = this;
     cfg.entries.forEach((e, k) => {
       const local = e.id === net.localId;
-      const car = new Car(local ? tuneSpec(carById(e.car), cfg.humans[0].tune) : carById(e.car), { name: e.name, team: e.team, human: local, player: local ? 0 : -1, color: e.color ?? carById(e.car).color });
+      const spec = carById(e.car);
+      const car = this.makeCar(local && !spec.sim ? tuneSpec(spec, cfg.humans[0].tune) : spec, { name: e.name, team: e.team, human: local, player: local ? 0 : -1, color: e.color ?? carById(e.car).color });
       car.id = e.id;
       car.netPlayer = e.kind === 'player';
       car.remote = !local && !(e.kind === 'ai' && this.authority);
@@ -241,6 +259,13 @@ export class RaceSession {
       car.trail = new Trail(this.scene, this.theme.night ? 0xff1a3c : 0xff4060);
       if (this.powers) this.powers.attach(car, e.power ?? 'turbo');
     });
+  }
+
+  /** Sim cars get the simulation model; the player's assists and realism apply to them, AI gets every assist. */
+  makeCar(spec, opts) {
+    if (!spec.sim) return new Car(spec, opts);
+    const mine = opts.human;
+    return new SimCar(spec, { ...opts, assists: mine ? this.cfg.assists : undefined, realism: this.cfg.realism ?? 'standard' });
   }
 
   addCar(car, k, total, skill) {
@@ -301,13 +326,16 @@ export class RaceSession {
 
   onNet(m) {
     switch (m.t) {
-      case 's':
+      case 's': {
+        // Sender clock -> our clock, so snapshots from every player share one timeline.
+        const off = m.ts != null ? this.netClock.observe(m.from ?? 'host', m.ts) : null;
+        const at = off != null ? m.ts + off : performance.now() / 1000;
         for (const a of m.c) {
           const car = this.byId.get(a[0]);
           if (!car || !car.remote) continue;
           const [, x, z, yaw, vx, vz, fwd, lat, steer, lap, ti, boost, f, fin, drift, best, y = 0, pitch = 0, roll = 0, visYaw = 0] = a;
-          car.net = { x, z, yaw, vx, vz, y, at: performance.now() / 1000 };
-          car.pitch = pitch; car.roll = roll; car.visYaw = visYaw;
+          car.net = { x, z, yaw, vx, vz, y, at };
+          pushSnap(car, { t: at, x, z, y, yaw, vx, vz, pitch, roll, visYaw });
           car.shockNitro = f & F.shock ? 0.3 : 0; car.padBoost = f & F.pad ? 0.3 : 0;
           car.mega = f & F.mega ? 0.3 : 0; car.tiny = f & F.tiny ? 0.3 : 0;
           car.fwdSpeed = fwd; car.latSpeed = lat; car.steerVis = steer; car.boost = boost;
@@ -320,6 +348,7 @@ export class RaceSession {
           if (fin >= 0 && !car.finished) { car.finished = true; car.finishTime = fin; }
         }
         break;
+      }
       case 'wk': case 'sw': case 'box': case 'use': case 'hz': case 'mh': case 'mt': case 'bust': case 'ob':
         this.action?.onNet(m);
         this.items?.onNet(m);
@@ -364,22 +393,18 @@ export class RaceSession {
 
   // Remote cars glide toward their last known state, extrapolated by velocity.
   followNet(car, dt) {
-    const n = car.net;
-    if (!n) return;
-    const age = Math.min(0.25, performance.now() / 1000 - n.at);
-    const tx = n.x + n.vx * age, tz = n.z + n.vz * age;
-    const dx = tx - car.pos.x, dz = tz - car.pos.z;
-    if (dx * dx + dz * dz > 400) { car.pos.x = tx; car.pos.z = tz; }
-    else {
-      const k = 1 - Math.exp(-dt * 14);
-      car.pos.x += dx * k; car.pos.z += dz * k;
-    }
-    car.pos.y += ((n.y ?? 0) - car.pos.y) * (1 - Math.exp(-dt * 16));
-    let dy = n.yaw - car.yaw;
-    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    car.yaw += dy * (1 - Math.exp(-dt * 14));
-    car.vx = n.vx; car.vz = n.vz;
+    const p = samplePose(car);
+    if (!p) return;
+    car.pos.set(p.x, p.y ?? 0, p.z);
+    car.yaw = p.yaw;
+    car.vx = p.vx; car.vz = p.vz;
+    car.pitch = p.pitch ?? 0; car.roll = p.roll ?? 0; car.visYaw = p.visYaw ?? 0;
     car.spin += (car.fwdSpeed * dt) / 0.38;
+  }
+
+  /** Runs instead of frame() while the tab is hidden: keep networking, skip drawing. */
+  backgroundFrame(dt) {
+    if (this.net && this.state !== 'done') this.sendState(dt);
   }
 
   sendState(dt) {
@@ -387,7 +412,7 @@ export class RaceSession {
     if (this.netT < NET_RATE) return;
     this.netT = 0;
     const mine = [...this.cars, ...(this.authority ? this.action?.cops ?? [] : [])].filter(c => !c.remote && !c.left);
-    if (mine.length) this.net.send({ t: 's', c: mine.map(c => this.packState(c)) });
+    if (mine.length) this.net.send({ t: 's', ts: Math.round(performance.now()) / 1000, c: mine.map(c => this.packState(c)) });
   }
 
   blinkTarget(car, metres) {
@@ -425,7 +450,10 @@ export class RaceSession {
       if (car.remote) { this.followNet(car, dt); continue; }
       let c;
       if (counting) c = IDLE;
-      else if (car.isHuman && !car.finished && this.state !== 'done') c = readControls(car.player, this.humans.length === 1);
+      else if (car.isHuman && !car.finished && this.state !== 'done' && !car.autopilot) {
+        c = readControls(car.player, this.humans.length === 1);
+        if (car.sim) c = { ...c, shiftUp: c.power, shiftDown: c.rewind, power: false, rewind: false, jump: false, item: false };
+      }
       else c = car.ai.control(dt, this.cars);
       if (this.action) c = this.action.filter(car, c);
       car.input = c;
@@ -459,7 +487,8 @@ export class RaceSession {
     });
     this.rank();
     if (this.rewind && this.state === 'race') this.rewind.record(dt);
-    this.style.update(dt, this.action ? [...this.cars, ...this.action.cops] : this.cars, this.state === 'race');
+    for (const h of this.humans) if (h.lapTimer && this.state !== 'countdown') h.lapTimer.update(h, this.time);
+    if (!this.cfg.sim) this.style.update(dt, this.action ? [...this.cars, ...this.action.cops] : this.cars, this.state === 'race');
     if (this.recorder && this.state === 'race' && !this.humans[0].finished) this.recorder.record(this.time, this.humans[0]);
     this.rubberBand();
     if (this.cfg.type === 'knockout' && this.authority) this.knockout();
@@ -469,8 +498,9 @@ export class RaceSession {
   constrain(car) {
     const t = this.track;
     const i = t.nearest(car.pos.x, car.pos.z, car.trackIndex);
-    const W = t.width / 2, lat = t.lat, lim = W + 3.5 - 1.1;
-    car.surface = Math.abs(lat) <= W + 1.4 ? 1 : 0.55;
+    const W = t.width / 2, lat = t.lat, lim = W + this.wallGap - 1.1;
+    // Off the kerbs: grass on arcade tracks, deep gravel (slower) on sim circuits.
+    car.surface = Math.abs(lat) <= W + 1.4 ? 1 : this.wallGap > 6 ? 0.45 : 0.55;
     if (Math.abs(lat) > lim) {
       const s = Math.sign(lat), rx = -t.tz[i] * s, rz = t.tx[i] * s;
       const pen = Math.abs(lat) - lim;
@@ -555,7 +585,7 @@ export class RaceSession {
 
   // Gentle catch-up so races stay close; never applied in solo modes.
   rubberBand() {
-    if (this.solo) return;
+    if (this.solo || this.cfg.sim) return;
     const lead = Math.max(...this.players.map(h => h.progress));
     for (const c of this.cars) {
       if (c.isHuman || c.remote || c.netPlayer) continue;
@@ -622,13 +652,24 @@ export class RaceSession {
     this.endTimer = t;
   }
 
+  /** Ghosts are kept per event type; sim ghosts also per car, as the classes lap so differently. */
+  ghostType() { return this.cfg.sim ? `sim-${this.cfg.humans?.[0]?.car}-${this.cfg.type}` : this.cfg.type; }
+
   finish() {
     this.state = 'done';
     this.over = true;
     const res = this.results();
     const p1 = this.humans[0];
     if (this.recorder && p1.finished) {
-      res.ghostSaved = this.recorder.saveIfBest(this.cfg.track, this.cfg.laps, this.cfg.type, p1.finishTime, p1.color);
+      res.ghostSaved = this.recorder.saveIfBest(this.cfg.track, this.cfg.laps, this.ghostType(), p1.finishTime, p1.color);
+    }
+    // Sim Mode keeps a personal best lap per circuit and car.
+    const lapBest = p1.lapTimer?.bestLap;
+    if (this.cfg.sim && lapBest != null && !this.net) {
+      const key = `${this.cfg.track}-${p1.spec.id}`;
+      save.simBest ??= {};
+      res.simBestLap = lapBest;
+      if (!save.simBest[key] || lapBest < save.simBest[key]) { save.simBest[key] = lapBest; res.simRecord = true; persist(); }
     }
     this.game.ui.showResults(res, this.cfg);
   }
@@ -759,7 +800,8 @@ export class RaceSession {
         cam.lookAt(h.pos.x, h.pos.y + 1, h.pos.z);
       }
       if (h.kmh >= 300) unlock('speed300');
-      h.engine.update(Math.abs(h.fwdSpeed) / h.spec.maxSpeed, h.input?.throttle ?? 0, h.nitroOn);
+      h.engine.update(Math.abs(h.fwdSpeed) / h.spec.maxSpeed, h.input?.throttle ?? 0, h.nitroOn, h.engineRatio);
+      if (h.simHud) h.simHud.update(h, h.lapTimer);
       this.hud.set(i, this.hudFor(h));
     });
     this.action?.frame(dt);

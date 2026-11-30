@@ -261,7 +261,7 @@ export function addCacti(group, spots) {
 export function buildCircuitScenery(track, th) {
   const g = new THREE.Group();
   const r = rng(track.N * 13);
-  const clear = track.width / 2 + 14;
+  const clear = track.width / 2 + Math.max(14, (track.wallGap ?? 3.5) + 8);
   const pick = (count, minR, maxR, extraClear = 0) => {
     const out = [];
     for (let tries = 0; out.length < count && tries < count * 20; tries++) {
