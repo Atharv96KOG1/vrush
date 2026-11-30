@@ -27,7 +27,8 @@ const TEAM_COLORS = { A: [0x3a86ff, 0x4cc9f0, 0x4361ee], B: [0xff006e, 0xf72585,
 const FFA_COLORS = [0xffbe0b, 0x8338ec, 0x06d6a0, 0xfb5607, 0xe5e5e5, 0x118ab2];
 export const TEAM_SIZE = { '1v1': 1, '2v2': 2, '3v3': 3 };
 export { TEAM_COLORS, FFA_COLORS };
-const NET_RATE = 1 / 20;
+// State packets per second: 30 on direct and relay links, 20 on the public MQTT brokers (rate limited).
+const NET_RATE = 1 / 30, NET_RATE_SLOW = 1 / 20;
 // State flag bits sent over the network.
 const F = { nitro: 1, turbo: 2, shield: 4, ghost: 8, stun: 16, brake: 32, drift: 64, shock: 128, pad: 256, mega: 512, tiny: 1024 };
 
@@ -408,9 +409,11 @@ export class RaceSession {
   }
 
   sendState(dt) {
+    // Carry the remainder so the send rate holds at any frame rate.
+    const rate = this.net.transport === 'cloud' ? NET_RATE_SLOW : NET_RATE;
     this.netT += dt;
-    if (this.netT < NET_RATE) return;
-    this.netT = 0;
+    if (this.netT < rate) return;
+    this.netT = Math.min(this.netT - rate, rate);
     const mine = [...this.cars, ...(this.authority ? this.action?.cops ?? [] : [])].filter(c => !c.remote && !c.left);
     if (mine.length) this.net.send({ t: 's', ts: Math.round(performance.now()) / 1000, c: mine.map(c => this.packState(c)) });
   }

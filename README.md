@@ -328,8 +328,8 @@ When joining, the game tries the local relay first and then the internet. The ho
 **How it works**
 
 - **Star topology.** Clients connect to the host, and the host relays messages to everyone else.
-- **Local authority.** Each browser simulates its own car and broadcasts timestamped state 20 times a second.
-- **Snapshot interpolation.** Remote cars are drawn 120 ms in the past, interpolating between real snapshots on a per-sender clock, so they move smoothly through packet jitter instead of jumping. Short gaps are extrapolated for up to 0.2 s.
+- **Local authority.** Each browser simulates its own car and broadcasts timestamped state 30 times a second (20 on the public MQTT fallback).
+- **Snapshot interpolation.** Remote cars are drawn slightly in the past, interpolating between real snapshots on a per-sender clock, so they move smoothly through packet jitter instead of jumping. The delay adapts per car to the measured packet interval and jitter: about 50 ms on a clean link, up to 250 ms on a bad one. Short gaps are extrapolated for up to 0.2 s.
 - **Background tabs keep racing.** A Web Worker timer keeps simulating and sending state while a tab is hidden or the browser throttles it, so switching tabs no longer freezes your car for everyone else.
 - **Heartbeats.** Host and clients ping every 2 s. A peer that goes silent for 12 s is dropped with a clear message instead of leaving the race stuck.
 - **Host authority.** The host simulates the AI and the police, runs knockout eliminations and decides when the race ends, so every player sees the same results.
@@ -337,7 +337,7 @@ When joining, the game tries the local relay first and then the internet. The ho
 - **Lobby toggles.** The host can turn mystery boxes and police on or off.
 - **Slow motion** is local-only, so it's turned off online.
 - **Powers as events.** When a power fires, every browser plays the effect and applies it to the cars it owns.
-- **Secure relay (optional).** `relay-worker/` is a Cloudflare Worker that relays rooms over `wss://` on port 443, which works on networks that block peer-to-peer and the MQTT ports. Deploy it to a free Cloudflare account and put its URL in `src/config.js` (see `relay-worker/README.md`); hosts and joiners then use it first.
+- **Secure relay.** `relay-worker/` is a Cloudflare Worker that relays rooms over `wss://` on port 443, which works on networks that block peer-to-peer and the MQTT ports. The public game uses it first; if you fork the game, deploy your own (see `relay-worker/README.md`) and put its URL in `src/config.js`.
 - **Transports.** Internet rooms first try WebRTC data channels through [PeerJS](https://peerjs.com/) (direct, lowest latency). If a strict router, mobile hotspot or office network blocks that, the joiner falls back to a cloud relay: public MQTT brokers over secure WebSockets (EMQX, HiveMQ, Mosquitto). LAN rooms use the WebSocket relay in `serve.py`. Game traffic on the public relay is not encrypted end to end, so don't put personal information in player names.
 
 > [!TIP]
