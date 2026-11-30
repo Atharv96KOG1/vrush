@@ -16,6 +16,7 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const MAX_PLAYERS = 6;
 const HEARTBEAT = 2000;   // ms between keep-alive messages
 const TIMEOUT = 12000;    // ms of silence before a connection counts as dead
+const PING = 1000;        // ms between round-trip measurements
 
 import { onTick } from './ticker.js';
 import { CLOUD_RELAY } from './config.js';
@@ -55,7 +56,7 @@ export const relayUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}:
 
 class FakeConn extends Emitter {
   constructor(sendFn, closeFn) { super(); this.open = true; this.sendFn = sendFn; this.closeFn = closeFn; }
-  send(d) { if (this.open) this.sendFn(d); }
+  send(d, fan = false) { if (this.open) this.sendFn(d, fan); }
   close() { if (!this.open) return; this.open = false; this.closeFn?.(); this.emit('close'); }
 }
 
@@ -236,6 +237,7 @@ export class NetHost extends Emitter {
     this.nextId = 1;
     this.inRace = false;
     this.peers = [];
+    this.pings = {};      // player id -> round-trip time to the host (ms)
     this.addPeer(peer);
     // Keep-alive: ping clients, and drop any that have gone silent (closed laptop, lost Wi-Fi).
     let last = 0;
@@ -243,7 +245,7 @@ export class NetHost extends Emitter {
       const now = Date.now();
       if (now - last < HEARTBEAT) return;
       last = now;
-      this.broadcast({ t: 'hb' });
+      this.broadcast({ t: 'hb', p: this.pings });
       for (const c of [...this.conns.values()]) if (now - c.lastSeen > TIMEOUT) { this.drop(c); try { c.close(); } catch { /* already gone */ } }
     });
   }
@@ -257,10 +259,24 @@ export class NetHost extends Emitter {
   }
 
   accept(conn) {
+    // A second, unordered data channel from a direct-connected client carries race state.
+    if (conn.label === 'fast') {
+      const main = this.conns.get(conn.metadata?.id);
+      if (!main) { setTimeout(() => conn.close(), 100); return; }
+      main.fast = conn;
+      conn.on('data', msg => main.emit('data', msg));
+      conn.on('close', () => { if (main.fast === conn) main.fast = null; });
+      return;
+    }
     conn.lastSeen = Date.now();
     conn.on('data', msg => {
       conn.lastSeen = Date.now();
       if (msg.t === 'hb') return;
+      if (msg.t === 'ping') {
+        conn.send({ t: 'pong', c: msg.c });
+        if (msg.r != null && conn.pid) this.pings[conn.pid] = msg.r;
+        return;
+      }
       if (msg.t === 'hello') {
         if (this.players.length >= MAX_PLAYERS || this.inRace) {
           conn.send({ t: 'reject', reason: this.inRace ? 'A race is in progress. Try again in a moment.' : 'Room is full.' });
@@ -283,7 +299,8 @@ export class NetHost extends Emitter {
         this.syncLobby();
         return;
       }
-      if (RELAY.has(msg.t)) this.sendExcept(conn.pid, msg);
+      // Messages the cloud relay already fanned out to the other players aren't sent twice.
+      if (RELAY.has(msg.t) && !msg.fan) this.sendExcept(conn.pid, msg);
       this.emit('msg', msg);
     });
     conn.on('close', () => this.drop(conn));
@@ -293,14 +310,21 @@ export class NetHost extends Emitter {
   drop(conn) {
     if (!conn.pid || !this.conns.has(conn.pid)) return;
     this.conns.delete(conn.pid);
+    delete this.pings[conn.pid];
     this.players = this.players.filter(p => p.id !== conn.pid);
     this.broadcast({ t: 'left', id: conn.pid });
     this.emit('msg', { t: 'left', id: conn.pid });
     this.syncLobby();
   }
 
-  broadcast(msg) { for (const c of this.conns.values()) if (c.open) c.send(msg); }
-  sendExcept(id, msg) { for (const [k, c] of this.conns) if (k !== id && c.open) c.send(msg); }
+  broadcast(msg) { for (const c of this.conns.values()) if (c.open) this.via(c, msg).send(msg); }
+  sendExcept(id, msg) { for (const [k, c] of this.conns) if (k !== id && c.open) this.via(c, msg).send(msg); }
+  /** Race state takes the client's fast channel when it has one. */
+  via(c, msg) { return msg.t === 's' && c.fast?.open ? c.fast : c; }
+  /** Round-trip time between a player and the host, in ms (0 for the host itself). */
+  rtt(id) { return id === this.localId ? 0 : this.pings[id] ?? null; }
+  /** Estimated one-way delay of messages from player id, in seconds. */
+  oneWay(id) { return (this.rtt(id) ?? 80) / 2000; }
   send(msg) { this.broadcast(msg); }
 
   syncLobby() {
@@ -388,14 +412,14 @@ export class NetClient extends Emitter {
   static async joinRelay(code, me, url = relayUrl()) {
     const ws = await openSocket(url, url === relayUrl() ? 'Local server' : 'Online relay');
     return new Promise((resolve, reject) => {
-      const conn = new FakeConn(d => ws.readyState === 1 && ws.send(JSON.stringify({ op: 'up', d })), () => ws.close());
+      const conn = new FakeConn((d, fan) => ws.readyState === 1 && ws.send(JSON.stringify(fan && conn.fan ? { op: 'up', d, fan: true } : { op: 'up', d })), () => ws.close());
       const peer = { destroy: () => ws.close(), on() {} };
       let joined = false, done = false;
       const fail = (err, fatal = false) => { if (done) return; done = true; ws.close(); err.fatal = fatal; reject(err); };
       ws.onmessage = e => {
         const m = JSON.parse(e.data);
         if (m.op === 'error') fail(new Error(m.reason));
-        else if (m.op === 'joined') { joined = true; conn.send({ t: 'hello', name: me.name, car: me.car, power: me.power, paint: me.paint }); }
+        else if (m.op === 'joined') { joined = true; conn.fan = !!m.fan; conn.send({ t: 'hello', name: me.name, car: me.car, power: me.power, paint: me.paint }); }
         else if (m.op === 'closed') { conn.open = false; conn.emit('close'); }
         else if (m.op === 'data') {
           const d = m.d;
@@ -435,7 +459,15 @@ export class NetClient extends Emitter {
           if (msg.t === 'welcome') {
             done = true;
             clearTimeout(timer);
-            resolve(new NetClient(peer, conn, code, msg.id));
+            const client = new NetClient(peer, conn, code, msg.id);
+            // Unordered channel for race state: a lost packet never holds up newer ones.
+            try {
+              const fast = peer.connect(PREFIX + code, { reliable: false, label: 'fast', metadata: { id: msg.id } });
+              fast.on('open', () => { client.fast = fast; });
+              fast.on('data', m => client.receive(m));
+              fast.on('close', () => { if (client.fast === fast) client.fast = null; });
+            } catch { /* the reliable channel still carries everything */ }
+            resolve(client);
           } else if (msg.t === 'reject') {
             clearTimeout(timer);
             const err = new Error(msg.reason);
@@ -458,15 +490,29 @@ export class NetClient extends Emitter {
     this.players = [];
     this.settings = null;
     this.lastHost = Date.now();
+    this.rttMs = null;     // round trip to the host
+    this.pings = {};       // everyone's round trip to the host, shared by the host
     let last = 0;
     this.stopTick = onTick(() => {
       const now = Date.now();
-      if (now - last >= HEARTBEAT) { last = now; this.send({ t: 'hb' }); }
+      // The ping doubles as the keep-alive.
+      if (now - last >= PING) { last = now; this.send({ t: 'ping', c: performance.now(), r: this.rttMs == null ? null : Math.round(this.rttMs) }); }
       if (now - this.lastHost > TIMEOUT && !this.lost) { this.lost = true; this.emit('closed', 'Lost connection to the host (no response for 12 seconds).'); }
     });
-    conn.on('data', msg => {
+    conn.on('data', msg => this.receive(msg));
+    conn.on('close', () => this.emit('closed'));
+  }
+
+  receive(msg) {
+    {
       this.lastHost = Date.now();
-      if (msg.t === 'hb') return;
+      if (msg.t === 'pong') {
+        const r = performance.now() - msg.c;
+        // Follow improvements quickly and spikes slowly.
+        this.rttMs = this.rttMs == null ? r : this.rttMs + (r - this.rttMs) * (r < this.rttMs ? 0.5 : 0.15);
+        return;
+      }
+      if (msg.t === 'hb') { if (msg.p) this.pings = msg.p; return; }
       if (msg.t === 'lobby') {
         this.players = msg.players;
         this.settings = msg.settings;
@@ -475,11 +521,26 @@ export class NetClient extends Emitter {
       }
       if (msg.t === 'closed') { this.emit('closed', 'The host closed the room.'); return; }
       this.emit('msg', msg);
-    });
-    conn.on('close', () => this.emit('closed'));
+    }
   }
 
-  send(msg) { if (this.conn.open) this.conn.send(msg); }
+  send(msg) {
+    if (msg.t === 's' && this.fast?.open) { this.fast.send(msg); return; }
+    if (!this.conn.open) return;
+    // On the cloud relay, game events go straight to every player (the host skips re-sending them).
+    if (this.conn.fan && RELAY.has(msg.t)) this.conn.send({ ...msg, from: this.localId, fan: 1 }, true);
+    else this.conn.send(msg);
+  }
+
+  rtt(id) { return id === this.localId ? this.rttMs : id === 'p0' ? this.rttMs : this.pings[id] ?? null; }
+  /** Estimated one-way delay of messages from player id, in seconds. */
+  oneWay(id) {
+    const mine = this.rttMs ?? 80;
+    if (id === 'p0' || id == null) return mine / 2000;
+    const theirs = this.pings[id] ?? mine;
+    // Fanned out by the relay: half of each leg; relayed by the host: both legs.
+    return (this.conn.fan ? (mine + theirs) / 4 : (mine + theirs) / 2) / 1000;
+  }
   updateMe(me) { this.send({ t: 'me', car: me.car, power: me.power, paint: me.paint }); }
-  close() { this.stopTick?.(); this.peer.destroy(); }
+  close() { this.stopTick?.(); this.fast?.close?.(); this.peer.destroy(); }
 }

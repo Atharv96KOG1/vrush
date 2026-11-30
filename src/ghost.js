@@ -33,15 +33,19 @@ export class GhostPlayer {
   constructor(scene, data) {
     this.data = data;
     this.n = data.frames.length / 3;
-    const { group } = buildCarMesh(0x08d9d6);
+    const { group } = buildCarMesh(0x08d9d6, data.body);
     group.traverse(o => {
       if (!o.isMesh) return;
       o.castShadow = false;
-      o.material = o.material.clone();
-      o.material.transparent = true;
-      o.material.opacity = 0.35;
-      o.material.depthWrite = false;
-      if (o.material.emissive) { o.material.emissive.set(0x08d9d6); o.material.emissiveIntensity = 0.6; }
+      const fade = src => {
+        const m = src.clone();
+        m.transparent = true;
+        m.opacity = 0.35;
+        m.depthWrite = false;
+        if (m.emissive) { m.emissive.set(0x08d9d6); m.emissiveIntensity = 0.6; }
+        return m;
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(fade) : fade(o.material);
     });
     this.mesh = group;
     scene.add(group);

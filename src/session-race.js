@@ -16,7 +16,7 @@ import { GhostRecorder, GhostPlayer, loadGhost } from './ghost.js';
 import { unlock, count } from './achieve.js';
 import { Rewind, REWINDS } from './rewind.js';
 import { Action } from './action.js';
-import { NetClock, pushSnap, samplePose } from './netsync.js';
+import { NetClock, pushSnap, predictPose } from './netsync.js';
 import { SimCar } from './simcar.js';
 import { SimHUD, LapTimer } from './simhud.js';
 import { save, persist } from './save.js';
@@ -336,6 +336,7 @@ export class RaceSession {
           if (!car || !car.remote) continue;
           const [, x, z, yaw, vx, vz, fwd, lat, steer, lap, ti, boost, f, fin, drift, best, y = 0, pitch = 0, roll = 0, visYaw = 0] = a;
           car.net = { x, z, yaw, vx, vz, y, at };
+          car.netFrom = m.from ?? 'p0';
           pushSnap(car, { t: at, x, z, y, yaw, vx, vz, pitch, roll, visYaw });
           car.shockNitro = f & F.shock ? 0.3 : 0; car.padBoost = f & F.pad ? 0.3 : 0;
           car.mega = f & F.mega ? 0.3 : 0; car.tiny = f & F.tiny ? 0.3 : 0;
@@ -394,7 +395,8 @@ export class RaceSession {
 
   // Remote cars glide toward their last known state, extrapolated by velocity.
   followNet(car, dt) {
-    const p = samplePose(car);
+    // Draw rivals where they are now (predicted), not where they were a moment ago.
+    const p = predictPose(car, this.net.oneWay?.(car.netFrom) ?? 0.04, dt);
     if (!p) return;
     car.pos.set(p.x, p.y ?? 0, p.z);
     car.yaw = p.yaw;
@@ -849,6 +851,10 @@ export class RaceSession {
     if (h.bestLap) lines.push(`BEST ${fmtTime(h.bestLap)}`);
     if (cfg.goal?.type === 'time') lines.push(`TARGET ${fmtTime((this.track.length * cfg.laps) / cfg.goal.avg)}`);
     if (this.dnf != null && !h.finished) lines.push(`⏱ ${Math.ceil(this.dnf)}s LEFT`);
+    if (this.net) {
+      const ms = this.net.role === 'host' ? null : this.net.rttMs;
+      lines.push(ms == null ? '📶 HOST' : `📶 PING ${Math.round(ms)} ms${ms > 180 ? ' ⚠' : ''}`);
+    }
     if (this.action) lines.push(...this.action.hudLines(h));
     if (this.rewind && h.player === 0) lines.push(`◀◀ Q  ${'●'.repeat(this.rewind.left)}${'○'.repeat(REWINDS - this.rewind.left)}`);
 

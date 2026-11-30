@@ -258,3 +258,5 @@ table.results tr.me { background: rgba(8,217,214,.12); font-weight: 700; }
   .sim-g { display: none; } .sim-tyres { transform: scale(.75); transform-origin: bottom right; }
   .sim-timing { transform: scale(.8); transform-origin: top right; }
 }
+.ping { font-weight: 700; color: #9aa3c7; }
+.ping.good { color: #3ddc84; } .ping.ok { color: #ffd166; } .ping.bad { color: #ff4d6d; }

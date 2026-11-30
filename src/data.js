@@ -1,9 +1,9 @@
 // Car stats: maxSpeed in m/s, accel in m/s², handling = yaw rate, grip = lateral damping.
 export const CARS = [
-  { id: 'striker', name: 'Striker GT', color: 0xe63946, maxSpeed: 60, accel: 24, handling: 2.4, grip: 6.5, price: 0, desc: 'Balanced street racer. Forgiving and quick.' },
-  { id: 'kaze', name: 'Kaze Drift', color: 0xf4a261, maxSpeed: 61, accel: 25, handling: 3.0, grip: 4.6, price: 2500, desc: 'Loose rear end, built to go sideways. Charges nitro fast.' },
-  { id: 'viper', name: 'Viper X', color: 0x2ec4b6, maxSpeed: 64, accel: 28, handling: 2.7, grip: 7.6, price: 4000, desc: 'Razor handling and brutal launch.' },
-  { id: 'phantom', name: 'Phantom R', color: 0x7b5cff, maxSpeed: 72, accel: 25, handling: 2.3, grip: 6.2, price: 7000, desc: 'Top-speed monster for long straights.' },
+  { id: 'striker', body: 'sport', name: 'Striker GT', color: 0xe63946, maxSpeed: 60, accel: 24, handling: 2.4, grip: 6.5, price: 0, desc: 'Balanced street racer. Forgiving and quick.' },
+  { id: 'kaze', body: 'drift', name: 'Kaze Drift', color: 0xf4a261, maxSpeed: 61, accel: 25, handling: 3.0, grip: 4.6, price: 2500, desc: 'Loose rear end, built to go sideways. Charges nitro fast.' },
+  { id: 'viper', body: 'hyper', name: 'Viper X', color: 0x2ec4b6, maxSpeed: 64, accel: 28, handling: 2.7, grip: 7.6, price: 4000, desc: 'Razor handling and brutal launch.' },
+  { id: 'phantom', body: 'gt', name: 'Phantom R', color: 0x7b5cff, maxSpeed: 72, accel: 25, handling: 2.3, grip: 6.2, price: 7000, desc: 'Top-speed monster for long straights.' },
 ];
 
 // Sim Mode cars: original designs with physical parameters (SI units).
@@ -16,12 +16,12 @@ export const SIM_CARS = [
     phys: { mass: 798, a: 1.9, b: 1.5, cgH: 0.28, iz: 2300, mu: 1.75, B: 0, C: 1.4, E: 0.3, peakSlip: 0.105, clA: 4.2, cdA: 1.15, aeroF: 0.45,
       torque: 600, peakAt: 0.8, redline: 12500, idle: 4000, gears: [3.2, 2.5, 2.05, 1.75, 1.52, 1.35, 1.22, 1.12], final: 4.0, eff: 0.92, wheelR: 0.36,
       brake: 30000, bias: 0.58, steerMax: 0.3, shiftTime: 0.05, heat: 1.1e-4, cool: 0.009 } },
-  { id: 'sim-gt3', sim: true, body: 'gt', name: 'VR-GT3 Evo', color: 0x1d3557, maxSpeed: 75, accel: 26, handling: 2.6, grip: 7.5, eye: { y: 1.12, z: -0.2 },
+  { id: 'sim-gt3', sim: true, body: 'racer', name: 'VR-GT3 Evo', color: 0x1d3557, maxSpeed: 75, accel: 26, handling: 2.6, grip: 7.5, eye: { y: 1.12, z: -0.2 },
     desc: 'GT3 racer. 1,300 kg, V8 to 8,500 rpm, 6-speed sequential. Forgiving and stable, made for long races.',
     phys: { mass: 1300, a: 1.45, b: 1.25, cgH: 0.45, iz: 2360, mu: 1.45, B: 0, C: 1.45, E: 0.3, peakSlip: 0.12, clA: 1.6, cdA: 0.85, aeroF: 0.42,
       torque: 650, peakAt: 0.6, redline: 8500, idle: 2000, gears: [3.1, 2.3, 1.85, 1.52, 1.28, 1.1], final: 3.4, eff: 0.9, wheelR: 0.34,
       brake: 22000, bias: 0.6, steerMax: 0.42, shiftTime: 0.08, heat: 1.0e-4, cool: 0.009 } },
-  { id: 'sim-classic', sim: true, body: 'gt', name: 'Corsa 76 Classic', color: 0xf4a261, maxSpeed: 63, accel: 20, handling: 2.4, grip: 5.5, eye: { y: 1.1, z: -0.2 },
+  { id: 'sim-classic', sim: true, body: 'classic', name: 'Corsa 76 Classic', color: 0xf4a261, maxSpeed: 63, accel: 20, handling: 2.4, grip: 5.5, eye: { y: 1.1, z: -0.2 },
     desc: '1970s coupe. No downforce, narrow tyres, 5-speed manual. Slides at the slightest provocation.',
     phys: { mass: 1150, a: 1.25, b: 1.25, cgH: 0.5, iz: 1800, mu: 1.12, B: 0, C: 1.5, E: 0.2, peakSlip: 0.14, clA: 0.2, cdA: 0.75, aeroF: 0.5,
       torque: 420, peakAt: 0.65, redline: 7600, idle: 1500, gears: [3.0, 2.0, 1.45, 1.15, 0.95], final: 3.6, eff: 0.9, wheelR: 0.32,

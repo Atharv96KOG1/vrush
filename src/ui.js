@@ -10,6 +10,10 @@ const tuneOf = id => save.upgrades?.[id] ?? null;
 // The LAN relay only exists when the game is served by serve.py on this machine or network.
 const LOCAL_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/.test(location.hostname);
 const hex = c => '#' + c.toString(16).padStart(6, '0');
+// Lobby ping badge: green under 80 ms, amber under 160, red above.
+const pingClass = ms => 'ping' + (ms == null ? '' : ms < 80 ? ' good' : ms < 160 ? ' ok' : ' bad');
+const pingText = ms => (ms == null ? '… ms' : `${Math.round(ms)} ms`);
+const pingTag = (ms, host, id) => (host ? '' : ` · <span class="${pingClass(ms)}" data-ping="${id}">${pingText(ms)}</span>`);
 import { WorldSession } from './session-world.js';
 import { initAudio, beep } from './audio.js';
 import { music } from './music.js';
@@ -331,7 +335,7 @@ export class UI {
       <div class="players">${players.map(p => `<div class="player ${p.id === net.localId ? 'me' : ''}">
         <span class="swatch" style="background:${hex(p.paint ?? carById(p.car).color)}"></span>
         <b>${esc(p.name)}</b>${p.host ? ' <span class="tag">HOST</span>' : ''}${p.id === net.localId ? ' <span class="tag good">YOU</span>' : ''}
-        <span class="pmeta">${carById(p.car).name} · ${powerById(p.power).icon}</span></div>`).join('')}</div>
+        <span class="pmeta">${carById(p.car).name} · ${powerById(p.power).icon}${pingTag(net.rtt?.(p.id), p.host, p.id)}</span></div>`).join('')}</div>
       <div class="label">Track</div>
       <div class="chips">${chips('track', Object.keys(TRACKS), v => TRACKS[v].name)}</div>
       <div class="label">Mode</div>
@@ -360,6 +364,12 @@ export class UI {
         ${host ? `<button class="btn primary inline" data-start ${slots.total < 2 || slots.ai < 0 ? 'disabled' : ''}>Start Race</button>` : ''}
         <button class="btn inline" data-leave>Leave Room</button>
       </div></div>`);
+    // Pings refresh in place every second while the lobby is open.
+    clearInterval(this.pingTimer);
+    this.pingTimer = setInterval(() => {
+      if (!this.inLobby || !node.isConnected) return clearInterval(this.pingTimer);
+      node.querySelectorAll('[data-ping]').forEach(el => { const ms = net.rtt?.(el.dataset.ping); el.className = pingClass(ms); el.textContent = pingText(ms); });
+    }, 1000);
     node.querySelector('[data-copy]').onclick = () => navigator.clipboard?.writeText(net.code);
     node.querySelector('[data-leave]').onclick = () => { this.leaveNet(); this.showOnline(); };
     if (!host) return;

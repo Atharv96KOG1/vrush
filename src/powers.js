@@ -32,7 +32,7 @@ export class PowerSystem {
     car.shieldMesh = makeShield(def.id === 'shield' ? def.color : 0x5bc0ff);
     car.mesh.add(car.shieldMesh);
     car.materials = [];
-    car.mesh.traverse(o => { if (o.isMesh && o.material && !o.material.isShaderMaterial && !o.material.isSpriteMaterial) car.materials.push(o.material); });
+    car.mesh.traverse(o => { if (o.isMesh && o.material) for (const m of [].concat(o.material)) if (!m.isShaderMaterial && !m.isSpriteMaterial && !car.materials.includes(m)) car.materials.push(m); });
     this.cars.push(car);
   }
 

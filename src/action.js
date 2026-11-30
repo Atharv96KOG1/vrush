@@ -205,7 +205,7 @@ export class Action {
   spawnCops(n) {
     const s = this.s, t = s.track, spec = { ...carById('phantom'), id: 'cop', name: 'Police', maxSpeed: 76, accel: 30, grip: 7.8, handling: 2.7 };
     for (let k = 0; k < n; k++) {
-      const car = new Car(spec, { name: 'Police', color: 0x0d0f14 });
+      const car = new Car(spec, { name: 'Police', color: 0x0d0f14, body: 'cop' });
       car.isCop = true;
       const bar = [0xff1030, 0x1060ff].map((c, j) => {
         // Over-bright, un-tonemapped colour so the bloom pass makes the lightbar glow.

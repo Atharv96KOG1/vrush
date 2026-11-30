@@ -7,6 +7,8 @@
 //   join -> {op:'join', code}           relay -> {op:'joined'} / {op:'error', reason}
 //   host -> {op:'to', cid, d} | {op:'all', d}    client <- {op:'data', d}
 //   client -> {op:'up', d}              host <- {op:'from', cid, d}
+//   client -> {op:'up', d, fan:true}    host <- from, and every other client <- {op:'data', d}
+//     (race state goes straight to the other players instead of waiting for the host to relay it)
 //   relay -> host {op:'peer', cid} on join, {op:'gone', cid} on leave; clients <- {op:'closed'}
 
 const CODE = /^[A-Z0-9]{5}$/;
@@ -54,7 +56,7 @@ export class Room {
           role = 'client';
           cid = 'c' + this.next++;
           this.clients.set(cid, server);
-          send(server, { op: 'joined', code });
+          send(server, { op: 'joined', code, fan: true });
           send(this.host, { op: 'peer', cid });
         }
         return;
@@ -64,6 +66,7 @@ export class Room {
         else if (m.op === 'all') for (const c of this.clients.values()) send(c, { op: 'data', d: m.d });
       } else if (m.op === 'up' && this.host) {
         send(this.host, { op: 'from', cid, d: m.d });
+        if (m.fan) for (const [k, c] of this.clients) if (k !== cid) send(c, { op: 'data', d: m.d });
       }
     });
 
