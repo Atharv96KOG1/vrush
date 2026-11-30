@@ -67,7 +67,7 @@ export class Game {
   }
 
   setSession(s) {
-    if (this.session !== this.menu) this.session.dispose();
+    if (this.session !== this.menu && !this.session.persistent) this.session.dispose();
     this.session = s;
     this.paused = false;
     this.acc = 0;

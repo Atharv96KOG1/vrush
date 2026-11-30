@@ -1,3 +1,4 @@
+import { makeCoast, addPalms, addPines, addBroadleaf, makeRange, makeHills } from './nature.js';
 import * as THREE from 'three';
 
 export function rng(seed) {
@@ -273,15 +274,36 @@ export function buildCircuitScenery(track, th) {
     return out;
   };
 
-  if (th.scenery === 'forest') {
+  if (th.scenery === 'coast') {
+    // Sunset Coast: ocean and beach to the south, palms on the sand, forest and alps inland.
+    const shore = track.shoreZ ?? -320;
+    const coast = makeCoast(shore, { beach: 40, sunset: th.sunset });
+    g.add(coast);
+    g.userData.update = coast.userData.update;
+    const land = p => p.z > shore + 50, sandy = p => p.z > shore + 6 && p.z < shore + 42;
+    // Palms line the whole beach in loose clumps.
+    const palms = [];
+    for (let x = -1100; x < 1100; x += 7 + r() * 10) {
+      const p = { x, y: 0, z: shore + 8 + r() * 30, ry: r() * 6.28, s: 0.8 + r() * 0.6 };
+      if (track.distApprox(p.x, p.z) > track.width / 2 + 6) palms.push(p);
+    }
+    addPalms(g, palms);
+    // Dense pine forest inland, broadleaf trees in the valley.
+    addPines(g, pick(6000, 0, 900).filter(p => land(p) && p.z > shore + 110).map(p => ({ ...p, s: 1.2 + r() * 1.3 })));
+    addBroadleaf(g, pick(1600, 0, 800).filter(p => land(p) && p.z < shore + 260).map(p => ({ ...p, s: 0.9 + r() * 0.7 })));
+    addRocks(g, pick(160, 0, 900, 2).filter(p => p.z < shore + 8 && p.z > shore - 30).map(p => ({ ...p, sx: 1.5 + r() * 4, sy: 1 + r() * 2.5, sz: 1.5 + r() * 4 })), 0x6d6a66);
+    g.add(makeHills(pick(40, 500, 900, 60).filter(p => p.z > 150).map(p => ({ ...p, sx: 90 + r() * 120, sy: 30 + r() * 60, sz: 90 + r() * 120 })), 0x3f6b35));
+    g.add(makeRange({ radius: 1250, count: 30, from: 0.15, to: Math.PI - 0.15, seed: 31 }));
+  } else if (th.scenery === 'forest') {
     const dry = p => p.z > -235;
-    addTrees(g, pick(1000, 0, 650).filter(dry).map(p => ({ ...p, s: 0.8 + r() * 0.8 })));
+    addPines(g, pick(700, 0, 650).filter(dry).map(p => ({ ...p, s: 0.8 + r() * 0.8 })));
+    addBroadleaf(g, pick(350, 0, 650).filter(dry).map(p => ({ ...p, s: 0.7 + r() * 0.6 })));
     addBuildings(g, pick(60, 380, 700, 30).filter(p => p.z > -200).map(p => ({ ...p, sx: 18 + r() * 20, sy: 14 + r() * 40, sz: 18 + r() * 20 })), false);
-    // Bay water on one side of the circuit.
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(3000, 1200), new THREE.MeshStandardMaterial({ color: 0x1f6fa8, roughness: 0.15, metalness: 0.4 }));
-    sea.rotation.x = -Math.PI / 2;
-    sea.position.set(0, 0.02, -850);
-    g.add(sea);
+    // Bay water with a beach on one side of the circuit.
+    const coast = makeCoast(-250, { beach: 18 });
+    g.add(coast);
+    g.userData.update = coast.userData.update;
+    addPalms(g, pick(300, 0, 700).filter(p => p.z < -236 && p.z > -252).map(p => ({ ...p, s: 0.8 + r() * 0.4 })));
   } else if (th.scenery === 'snow') {
     addTrees(g, pick(1100, 0, 650).map(p => ({ ...p, s: 0.8 + r() * 1.1 })));
     addRocks(g, pick(160, 0, 700, 4).map(p => ({ ...p, sx: 2 + r() * 6, sy: 1.5 + r() * 4, sz: 2 + r() * 6 })), 0x8d96a3);
@@ -307,7 +329,8 @@ export function buildCircuitScenery(track, th) {
   head.castShadow = false;
   g.add(head);
 
-  g.add(makeMountains(th.night ? 0x1d1830 : th.scenery === 'desert' ? 0xa0522d : th.scenery === 'snow' ? 0xf2f6fb : 0x4b6b4a, th.fog));
+  if (th.scenery === 'forest' || th.scenery === 'snow') g.add(makeRange({ radius: 1400, count: 34, seed: th.scenery === 'snow' ? 5 : 13 }));
+  else if (th.scenery !== 'coast') g.add(makeMountains(th.night ? 0x1d1830 : th.scenery === 'desert' ? 0xa0522d : 0x4b6b4a, th.fog));
   g.add(grandstands(track, th));
   g.add(billboards(track, th));
   return g;

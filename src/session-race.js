@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { TRACKS, THEMES, CARS, AI_NAMES, carById, PAYOUT, tuneSpec } from './data.js';
+import { TRACKS, THEMES, CARS, AI_NAMES, carById, PAYOUT, tuneSpec, SCENARIOS } from './data.js';
+import { RaceIntro } from './intro.js';
+import { CarFX } from './damage.js';
 import { Track } from './track.js';
 import { Car } from './car.js';
 import { AIDriver } from './ai.js';
@@ -63,15 +65,20 @@ export class RaceSession {
 
     const scene = this.scene = new THREE.Scene();
     scene.fog = new THREE.Fog(th.fog, ...fogRange(weather, th.night));
-    const sky = makeSky(th.skyTop, th.skyBottom, th.night);
+    const sky = this.sky = makeSky(th.skyTop, th.skyBottom, th.night);
     scene.add(sky);
     scene.environment = makeEnvMap(game.renderer, sky);
     scene.environmentIntensity = th.night ? 1.2 : 0.55;
     this.lights = makeLights(scene, th);
     this.bloomStrength = th.night ? 0.95 : 0.35;
-    scene.add(groundMesh(th));
+    // Grass stops at the shoreline on coastal tracks so the ocean shows.
+    const shore = def.shoreZ ?? (th.scenery === 'forest' ? -250 : null);
+    const ground = groundMesh(th);
+    if (shore != null) ground.position.z = shore + 2000 + 4;
+    scene.add(ground);
 
     const track = this.track = new Track(def.points, { width: def.width });
+    track.shoreZ = shore;
     track.wallGap = def.wallGap ?? 3.5;
     this.wallGap = def.wallGap ?? 3.5;
     scene.add(track.buildMesh({ walls: true, wallGap: this.wallGap, night: th.night, wet: weather === 'rain' }));
@@ -89,8 +96,11 @@ export class RaceSession {
     this.padTex.repeat.set(1, 2);
     this.pads = track.boostPads(4);
     for (const p of this.pads) scene.add(track.padMesh(p, this.padTex));
-    scene.add(buildCircuitScenery(track, th));
+    this.scenery = buildCircuitScenery(track, th);
+    scene.add(this.scenery);
     this.smoke = new Smoke(scene);
+    this.carfx = new CarFX(scene);
+    this.carfx.onFire = (x, y, z) => this.fx.sparks.emit(x, y, z, 6, 0xff6b1a, 4, 2);
     if (weather === 'rain') this.rain = new Rain(scene, this.lights.hemi);
     else if (th.scenery === 'snow') this.rain = new Rain(scene, this.lights.hemi, 2200, { snow: true });
     this.fx = { sparks: new Sparks(scene), rings: new Rings(scene) };
@@ -170,6 +180,10 @@ export class RaceSession {
 
     this.state = 'countdown';
     this.clock = 3.6;
+    // Showcase scenario: festival intro, then events that change the race as it runs.
+    this.scenario = SCENARIOS.find(x => x.id === cfg.scenario) ?? null;
+    this.events = [...(this.scenario?.events ?? [])];
+    if (cfg.intro !== false) { this.state = 'intro'; this.intro = new RaceIntro(this, this.scenario); this.introPlayed = true; }
     this.lastCount = 4;
     this.time = 0;
     this.koLap = 1;
@@ -226,7 +240,8 @@ export class RaceSession {
         car = this.makeCar(spec, { name: h.name, team: e.team, human: true, player: e.human, color: h.color ?? spec.color });
       } else {
         // Sim races are single-class: every AI drives the player's car model.
-        const spec = cfg.sim ? carById(humanCfg[0].car) : CARS[Math.floor(Math.random() * CARS.length)];
+        // Sim races and class scenarios (monster trucks) put every AI in the same car.
+        const spec = cfg.sim ? carById(humanCfg[0].car) : cfg.classCar ? carById(cfg.classCar) : CARS.filter(c => c.id !== 'monster')[Math.floor(Math.random() * (CARS.length - 1))];
         car = this.makeCar(spec, { name: e.name, team: e.team, color: cfg.sim ? FFA_COLORS[k % FFA_COLORS.length] : e.color });
       }
       const skill = car.isHuman ? 0.7 : (cfg.difficulty ?? 0.95) * (0.96 + Math.random() * 0.06) + (e.name === cfg.rival ? 0.03 : 0);
@@ -322,7 +337,7 @@ export class RaceSession {
     const r = v => Math.round(v * 100) / 100;
     return [c.id, r(c.pos.x), r(c.pos.z), r(c.yaw), r(c.vx), r(c.vz), r(c.fwdSpeed), r(c.latSpeed), r(c.steerVis),
       c.lap, c.trackIndex, r(c.boost), f, c.finished ? r(c.finishTime) : -1, Math.round(c.driftScore), c.bestLap == null ? -1 : r(c.bestLap),
-      r(c.pos.y), r(c.pitch), r(c.roll), r(c.visYaw)];
+      r(c.pos.y), r(c.pitch), r(c.roll), r(c.visYaw), r(c.damage ?? 0)];
   }
 
   onNet(m) {
@@ -334,7 +349,8 @@ export class RaceSession {
         for (const a of m.c) {
           const car = this.byId.get(a[0]);
           if (!car || !car.remote) continue;
-          const [, x, z, yaw, vx, vz, fwd, lat, steer, lap, ti, boost, f, fin, drift, best, y = 0, pitch = 0, roll = 0, visYaw = 0] = a;
+          const [, x, z, yaw, vx, vz, fwd, lat, steer, lap, ti, boost, f, fin, drift, best, y = 0, pitch = 0, roll = 0, visYaw = 0, dmg = 0] = a;
+          this.carfx.sync(car, dmg);
           car.net = { x, z, yaw, vx, vz, y, at };
           car.netFrom = m.from ?? 'p0';
           pushSnap(car, { t: at, x, z, y, yaw, vx, vz, pitch, roll, visYaw });
@@ -432,8 +448,11 @@ export class RaceSession {
   update(dt) {
     if (this.rewind?.active) return;
     if (this.action) dt *= this.action.timeScale;
-    const counting = this.state === 'countdown';
-    if (counting) {
+    if (this.state === 'intro') {
+      if (this.intro.done) { this.intro.dispose(); this.intro = null; this.state = 'countdown'; this.clock = 3.2; this.time = 0; }
+    }
+    const counting = this.state === 'countdown' || this.state === 'intro';
+    if (this.state === 'countdown') {
       this.clock -= dt;
       const n = Math.ceil(this.clock);
       if (n !== this.lastCount && n <= 3) {
@@ -445,7 +464,7 @@ export class RaceSession {
         this.hud.center('GO!', 1);
         beep(880, 0.45);
       }
-    } else if (this.state !== 'done') {
+    } else if (this.state !== 'done' && this.state !== 'intro') {
       this.time += dt;
     }
 
@@ -487,12 +506,14 @@ export class RaceSession {
     const solid = [...this.cars, ...(this.action?.cops ?? [])].filter(c => !c.eliminated && !(c.wreck > 0) && !c.air);
     collideCars(solid, (a, b, x, y, z, v) => {
       this.fx.sparks.emit(x, y, z, Math.min(40, v * 3), 0xffc46b, 7, 3);
+      if (this.state === 'race') for (const c of [a, b]) this.carfx.hit(c, (v - 6) * 0.012);
       for (const c of [a, b]) if (c.cam) c.cam.shake = Math.max(c.cam.shake, Math.min(1, v / 15));
       this.action?.onHit(a, b, v);
     });
     this.rank();
     if (this.rewind && this.state === 'race') this.rewind.record(dt);
-    for (const h of this.humans) if (h.lapTimer && this.state !== 'countdown') h.lapTimer.update(h, this.time);
+    for (const h of this.humans) if (h.lapTimer && (this.state === 'race' || this.state === 'done')) h.lapTimer.update(h, this.time);
+    if (this.events.length && this.state === 'race') this.runEvents();
     if (!this.cfg.sim) this.style.update(dt, this.action ? [...this.cars, ...this.action.cops] : this.cars, this.state === 'race');
     if (this.recorder && this.state === 'race' && !this.humans[0].finished) this.recorder.record(this.time, this.humans[0]);
     this.rubberBand();
@@ -513,6 +534,7 @@ export class RaceSession {
       car.pos.z -= rz * pen;
       const vn = car.vx * rx + car.vz * rz;
       if (vn > 0) this.action?.onWall(car, vn);
+      if (vn > 7 && this.state === 'race') this.carfx.hit(car, (vn - 7) * 0.01);
       if (vn > 4 && Math.random() < 0.5) {
         this.fx.sparks.emit(car.pos.x + rx * 1.1, car.pos.y + 0.5, car.pos.z + rz * 1.1, Math.min(30, vn * 2), 0xffd27a, 6, 3);
         if (car.cam) car.cam.shake = Math.max(car.cam.shake, Math.min(0.8, vn / 20));
@@ -539,7 +561,7 @@ export class RaceSession {
 
   crossLine(car) {
     car.lap++;
-    if (this.state === 'countdown') return;
+    if (this.state === 'countdown' || this.state === 'intro') return;
     if (car.lap >= 2) {
       const lt = this.time - car.lapStart;
       if (car.bestLap == null || lt < car.bestLap) car.bestLap = lt;
@@ -745,7 +767,44 @@ export class RaceSession {
 
   // ---------- Per-frame presentation ----------
 
+  /** Scenario events fire when the race leader starts the given lap. */
+  runEvents() {
+    const lead = Math.max(...this.cars.map(c => c.lap));
+    while (this.events.length && lead >= this.events[0].lap) {
+      const ev = this.events.shift();
+      if (ev.weather) this.setWeather(ev.weather);
+      if (ev.msg) this.hud.msg(ev.msg, 3.5, undefined, '#ffd166');
+    }
+  }
+
+  /** Changes the weather mid-race: sky, fog, light, rain and grip. */
+  setWeather(kind) {
+    const def = TRACKS[this.cfg.track], th = weatherTheme(THEMES[def.theme], kind);
+    this.weather = kind;
+    this.theme = th;
+    const scene = this.scene;
+    scene.remove(this.sky);
+    this.sky.geometry?.dispose();
+    this.sky = makeSky(th.skyTop, th.skyBottom, th.night);
+    scene.add(this.sky);
+    scene.environment?.dispose();
+    scene.environment = makeEnvMap(this.game.renderer, this.sky);
+    scene.fog.color.set(th.fog);
+    [scene.fog.near, scene.fog.far] = fogRange(kind, th.night);
+    const L = this.lights;
+    L.hemi.color.set(th.skyBottom);
+    L.hemi.intensity = th.amb;
+    L.sun.color.set(th.sun);
+    L.sun.intensity = th.sunI;
+    if (kind === 'rain' && !this.rain) this.rain = new Rain(scene, L.hemi);
+    if (kind !== 'rain' && this.rain && !this.rain.snow) { scene.remove(this.rain.lines); this.rain = null; }
+    if (this.rain) this.rain.baseI = L.hemi.intensity;
+    for (const c of this.cars) c.gripMul = kind === 'rain' ? 0.82 : th.scenery === 'snow' ? 0.86 : 1;
+  }
+
   frame(dt) {
+    this.scenery.userData.update?.(performance.now() / 1000);
+    this.carfx.update(dt, this.cars);
     for (const car of this.cars) {
       if (car.eliminated || car.wreck > 0) continue;
       car.syncMesh();
@@ -810,6 +869,8 @@ export class RaceSession {
       this.hud.set(i, this.hudFor(h));
     });
     this.action?.frame(dt);
+    // The festival intro owns the cameras until the countdown.
+    if (this.state === 'intro') this.intro.update(dt);
     this.items?.frame(dt);
     this.meteors?.frame(dt);
     hideNearCameras([...this.cars, ...(this.action?.cops ?? [])], this.humans.map(h => h.cam.camera));
@@ -834,7 +895,7 @@ export class RaceSession {
 
   hudFor(h) {
     const cfg = this.cfg, lap = Math.max(1, Math.min(h.lap, cfg.laps));
-    const cur = this.state === 'countdown' ? 0 : this.time - h.lapStart;
+    const cur = this.state === 'countdown' || this.state === 'intro' ? 0 : this.time - h.lapStart;
     const lines = [];
     let pos;
     if (cfg.type === 'knockout') {
@@ -851,6 +912,7 @@ export class RaceSession {
     if (h.bestLap) lines.push(`BEST ${fmtTime(h.bestLap)}`);
     if (cfg.goal?.type === 'time') lines.push(`TARGET ${fmtTime((this.track.length * cfg.laps) / cfg.goal.avg)}`);
     if (this.dnf != null && !h.finished) lines.push(`⏱ ${Math.ceil(this.dnf)}s LEFT`);
+    if ((h.damage ?? 0) > 0.05) lines.push(`🔧 DAMAGE ${'█'.repeat(Math.ceil(h.damage * 5))}${'░'.repeat(5 - Math.ceil(h.damage * 5))} ${Math.round(h.damage * 100)}%`);
     if (this.net) {
       const ms = this.net.role === 'host' ? null : this.net.rttMs;
       lines.push(ms == null ? '📶 HOST' : `📶 PING ${Math.round(ms)} ms${ms > 180 ? ' ⚠' : ''}`);
@@ -876,6 +938,8 @@ export class RaceSession {
 
   dispose() {
     this.disposed = true;
+    this.intro?.dispose();
+    this.carfx.dispose();
     this.items?.dispose();
     this.action?.dispose();
     this.scene.environment?.dispose();

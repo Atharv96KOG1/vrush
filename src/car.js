@@ -10,16 +10,25 @@ export { buildCarMesh };
  * Forward = (sin yaw, cos yaw); right = (-cos yaw, sin yaw); +steer turns left.
  */
 export class Car {
-  constructor(spec, { name = spec.name, team = null, human = false, color = spec.color, player = -1, body = spec.body } = {}) {
+  constructor(spec, { name = spec.name, team = null, human = false, color = spec.color, player = -1, body = spec.body, lod = true } = {}) {
     this.spec = spec;
     this.name = name;
     this.team = team;
     this.isHuman = human;
     this.player = player;
     this.color = color;
-    const built = buildCarMesh(color, body);
+    // AI and traffic cars use the lighter version of the realistic model (no cabin or engine).
+    const built = buildCarMesh(color, body, { lite: !human });
     this.mesh = built.group;
     this.parts = built;
+    // Level of detail: rivals far from every camera swap to the light procedural body.
+    if (built.real && !human && lod) {
+      const far = buildCarMesh(color, body, { procedural: true });
+      far.group.visible = false;
+      this.mesh = new THREE.Group();
+      this.mesh.add(built.group, far.group);
+      this.lods = [built, far];
+    }
 
     this.pos = new THREE.Vector3();
     this.yaw = 0;
@@ -93,7 +102,7 @@ export class Car {
     this.nitroOn = c.nitro && this.boost > 0.01 && c.throttle > 0 && fwd > 3;
     if (this.nitroOn) this.boost = Math.max(0, this.boost - dt * 0.3 / (1 + ((s.nitroMul ?? 1) - 1) * 0.5));
     this.padBoost = Math.max(0, this.padBoost - dt);
-    const maxV = s.maxSpeed * (0.4 + 0.6 * sf) + (this.nitroOn ? 16 : 0) + (this.turbo > 0 ? 25 : 0) + (this.draft ? 6 : 0) + (this.padBoost > 0 ? 20 : 0) + (this.shockNitro > 0 ? 28 : 0) + (this.mega > 0 ? 10 : 0) - (this.tiny > 0 ? s.maxSpeed * 0.3 : 0) - (this.stun > 0 ? s.maxSpeed * 0.5 : 0);
+    const maxV = s.maxSpeed * (1 - 0.15 * (this.damage ?? 0)) * (0.4 + 0.6 * sf) + (this.nitroOn ? 16 : 0) + (this.turbo > 0 ? 25 : 0) + (this.draft ? 6 : 0) + (this.padBoost > 0 ? 20 : 0) + (this.shockNitro > 0 ? 28 : 0) + (this.mega > 0 ? 10 : 0) - (this.tiny > 0 ? s.maxSpeed * 0.3 : 0) - (this.stun > 0 ? s.maxSpeed * 0.5 : 0);
 
     if (c.throttle > 0 && fwd < maxV) {
       const r = Math.max(0, fwd) / maxV;
@@ -136,26 +145,37 @@ export class Car {
     this.pos.z += this.vz * dt;
     this.fwdSpeed = fwd;
     this.latSpeed = lat;
-    this.spin += (fwd * dt) / WHEEL_R;
+    this.spin += (fwd * dt) / (this.spec.wheelR ?? WHEEL_R);
   }
 
   syncMesh() {
     const m = this.mesh;
     m.position.copy(this.pos);
     m.rotation.set(this.pitch, this.yaw + this.visYaw, this.roll, 'YXZ');
-    const p = this.parts;
-    p.chassis.rotation.z = THREE.MathUtils.clamp(this.latSpeed * 0.012, -0.08, 0.08);
-    p.chassis.rotation.x = this.braking ? 0.025 : 0;
-    for (const w of p.wheels) {
-      w.spin.rotation.x = this.spin;
-      if (w.front) w.pivot.rotation.y = this.steerVis * 0.45;
-    }
     const fire = this.nitroOn || this.turbo > 0 || this.padBoost > 0 || this.shockNitro > 0;
-    p.flame.visible = fire;
-    if (fire) {
-      p.flame.scale.setScalar((this.turbo > 0 ? 1.6 : 0.8) + Math.random() * 0.5);
-      p.flame.material.color.set(this.shockNitro > 0 ? 0xc77dff : this.turbo > 0 ? 0xffb703 : 0x66d9ff);
+    for (const p of this.lods ?? [this.parts]) {
+      if (this.lods && !p.group.visible) continue;
+      p.chassis.rotation.z = THREE.MathUtils.clamp(this.latSpeed * 0.012, -0.08, 0.08);
+      p.chassis.rotation.x = this.braking ? 0.025 : 0;
+      if (p.suspension) p.chassis.position.y = p.suspension + Math.sin(this.spin * 0.7) * 0.025 * Math.min(1, Math.abs(this.fwdSpeed) / 10) + (this.air ? 0.12 : 0);
+      for (const w of p.wheels) {
+        w.spin.rotation.x = this.spin;
+        if (w.front) w.pivot.rotation.y = this.steerVis * 0.45;
+      }
+      p.flame.visible = fire;
+      if (fire) {
+        p.flame.scale.setScalar((this.turbo > 0 ? 1.6 : 0.8) + Math.random() * 0.5);
+        p.flame.material.color.set(this.shockNitro > 0 ? 0xc77dff : this.turbo > 0 ? 0xffb703 : 0x66d9ff);
+      }
+      p.tailMat.emissiveIntensity = this.braking ? 4 : 1.2;
     }
-    p.tailMat.emissiveIntensity = this.braking ? 4 : 1.2;
+  }
+
+  /** Picks the detailed or light body from the distance to the nearest camera. */
+  setLod(dist) {
+    if (!this.lods) return;
+    const near = dist < 35;
+    this.lods[0].group.visible = near;
+    this.lods[1].group.visible = !near;
   }
 }

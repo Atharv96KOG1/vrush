@@ -3,6 +3,7 @@ export const CARS = [
   { id: 'striker', body: 'sport', name: 'Striker GT', color: 0xe63946, maxSpeed: 60, accel: 24, handling: 2.4, grip: 6.5, price: 0, desc: 'Balanced street racer. Forgiving and quick.' },
   { id: 'kaze', body: 'drift', name: 'Kaze Drift', color: 0xf4a261, maxSpeed: 61, accel: 25, handling: 3.0, grip: 4.6, price: 2500, desc: 'Loose rear end, built to go sideways. Charges nitro fast.' },
   { id: 'viper', body: 'hyper', name: 'Viper X', color: 0x2ec4b6, maxSpeed: 64, accel: 28, handling: 2.7, grip: 7.6, price: 4000, desc: 'Razor handling and brutal launch.' },
+  { id: 'monster', body: 'truck', name: 'Rampage Monster', color: 0x3ddc84, maxSpeed: 56, accel: 22, handling: 2.1, grip: 5.2, price: 6000, wheelR: 0.95, camH: 1.4, desc: 'Monster truck on 1.9 m tyres. Soaks up jumps and flattens anything in its way.' },
   { id: 'phantom', body: 'gt', name: 'Phantom R', color: 0x7b5cff, maxSpeed: 72, accel: 25, handling: 2.3, grip: 6.2, price: 7000, desc: 'Top-speed monster for long straights.' },
 ];
 
@@ -32,6 +33,7 @@ export const carById = id => CARS.find(c => c.id === id) ?? SIM_CARS.find(c => c
 
 export const THEMES = {
   day: { skyTop: 0x2f7fd8, skyBottom: 0xd6ecff, fog: 0xd6ecff, ground: 0x4f8a3c, groundAlt: 0x3f7a30, sun: 0xffffff, sunI: 2.6, amb: 1.1, night: false, scenery: 'forest' },
+  coast: { skyTop: 0x3a7bd5, skyBottom: 0xffd9a8, fog: 0xf0d6b8, ground: 0x4c7d3a, groundAlt: 0x406f30, sun: 0xfff0d6, sunI: 2.7, amb: 1.05, night: false, scenery: 'coast' },
   desert: { skyTop: 0xd0703c, skyBottom: 0xffe3b8, fog: 0xf3d2a4, ground: 0xc58a4f, groundAlt: 0xb37742, sun: 0xfff0d6, sunI: 2.8, amb: 1.0, night: false, scenery: 'desert' },
   snow: { skyTop: 0x4f86c6, skyBottom: 0xeaf2fb, fog: 0xe1eaf3, ground: 0xe6edf4, groundAlt: 0xd8e2ec, sun: 0xffffff, sunI: 2.4, amb: 1.15, night: false, scenery: 'snow' },
   night: { skyTop: 0x03040c, skyBottom: 0x2a1650, fog: 0x160c2e, ground: 0x1b1b26, groundAlt: 0x15151e, sun: 0x9aa6ff, sunI: 0.7, amb: 0.75, night: true, scenery: 'city' },
@@ -43,6 +45,11 @@ export const TRACKS = {
     name: 'Harbor Loop', theme: 'day', width: 18,
     desc: 'Fast sweepers along the bay. Great for beginners.',
     points: [[0, -150], [150, -170], [260, -90], [270, 40], [180, 110], [200, 220], [90, 290], [-60, 250], [-120, 140], [-230, 100], [-260, -40], [-160, -130]],
+  },
+  coast: {
+    name: 'Sunset Coast', theme: 'coast', width: 16, shoreZ: -320,
+    desc: 'Beachfront straight past the palms and surf, then up through pine forest under snowy peaks.',
+    points: [[-420, -255], [-150, -266], [150, -260], [400, -246], [520, -150], [480, -40], [360, 20], [300, 130], [380, 240], [300, 340], [120, 330], [20, 230], [-80, 300], [-250, 320], [-380, 240], [-330, 120], [-450, 40], [-520, -110]],
   },
   canyon: {
     name: 'Red Canyon', theme: 'desert', width: 16,
@@ -109,6 +116,17 @@ export const CHALLENGES = [
 export const PAYOUT = [600, 400, 260, 160, 100, 60];
 
 // Weather changes visuals and, for rain, tyre grip.
+// Showcase scenarios (Quick Race and online): a themed event with a cinematic intro,
+// set conditions, optional vehicle class and events that change the race as it runs.
+export const SCENARIOS = [
+  { id: 'coastal', name: 'Coastal Showdown', tag: 'Sun, surf and six supercars along the beach', icon: '🌅', track: 'coast', weather: 'sunset', laps: 3, jets: true },
+  { id: 'storm', name: 'Storm Chaser', tag: 'Clear skies at the start. Not for long.', icon: '⛈️', track: 'harbor', weather: 'clear', laps: 3, events: [{ lap: 2, weather: 'rain', msg: '⛈️ STORM ROLLING IN · GRIP DOWN' }] },
+  { id: 'monster', name: 'Monster Mayhem', tag: 'Six monster trucks. One canyon. No brakes needed.', icon: '🛻', track: 'canyon', weather: 'clear', laps: 2, car: 'monster' },
+  { id: 'heist', name: 'Neon Heist', tag: 'Outrun the police through the city at night', icon: '🚨', track: 'neon', weather: 'clear', laps: 3, police: true },
+  { id: 'alpine', name: 'Alpine Rush', tag: 'Ice, snow and very little grip', icon: '🏔️', track: 'glacier', weather: 'fog', laps: 2, events: [{ lap: 2, weather: 'clear', msg: '☀️ FOG LIFTING' }] },
+  { id: 'sunsetgp', name: 'Golden Hour GP', tag: 'Daylight fades to sunset over the forest', icon: '🌲', track: 'harbor', weather: 'clear', laps: 3, jets: true, events: [{ lap: 2, weather: 'sunset', msg: '🌇 GOLDEN HOUR' }] },
+];
+
 export const WEATHER = {
   clear: { label: 'Clear', icon: '☀️' },
   sunset: { label: 'Sunset', icon: '🌇' },

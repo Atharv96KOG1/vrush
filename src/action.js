@@ -205,19 +205,21 @@ export class Action {
   spawnCops(n) {
     const s = this.s, t = s.track, spec = { ...carById('phantom'), id: 'cop', name: 'Police', maxSpeed: 76, accel: 30, grip: 7.8, handling: 2.7 };
     for (let k = 0; k < n; k++) {
-      const car = new Car(spec, { name: 'Police', color: 0x0d0f14, body: 'cop' });
+      const car = new Car(spec, { name: 'Police', color: 0x0d0f14, body: 'cop', lod: false });
       car.isCop = true;
       const bar = [0xff1030, 0x1060ff].map((c, j) => {
         // Over-bright, un-tonemapped colour so the bloom pass makes the lightbar glow.
         const m = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.18, 0.38), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(5), toneMapped: false }));
-        m.position.set(j ? 0.34 : -0.34, 1.47, -0.4);
+        if (car.parts.real) m.scale.set(0.8, 0.6, 0.8);
+        m.position.set(j ? 0.3 : -0.3, car.parts.real ? 1.2 : 1.47, car.parts.real ? -0.2 : -0.4);
         car.parts.chassis.add(m);
         return m;
       });
       car.lightbar = bar;
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.16, 1.6), new THREE.MeshStandardMaterial({ color: 0xf1f1f1, roughness: 0.4 }));
       stripe.position.set(0, 0.7, -0.1);
-      car.parts.chassis.add(stripe);
+      // The realistic body gets white accent panels instead of a painted-on stripe.
+      if (!car.parts.real) car.parts.chassis.add(stripe);
       const label = makeLabel('POLICE', '#ff5a6e', true);
       label.position.y = 2.7;
       car.mesh.add(label);
@@ -493,6 +495,7 @@ export class Action {
     if (!fromNet && (v.remote || v.ghost > 0 || s.state !== 'race' || v.finished)) return;
     if (!fromNet) s.net?.send({ t: 'wk', id: v.id, by: by?.id ?? null });
     v.wreck = v.isCop ? 5 : 2.6;
+    s.carfx?.repair(v);   // the respawned car comes back fixed
     v.wv = { x: v.vx * 0.55, z: v.vz * 0.55, y: 7 + Math.random() * 4, rx: (Math.random() - 0.5) * 9, ry: (Math.random() - 0.5) * 6, rz: (Math.random() - 0.5) * 9 };
     v.vx = v.vz = v.fwdSpeed = v.latSpeed = 0;
     v.air = false;
@@ -697,7 +700,7 @@ export class Action {
     }
 
     // Countdown flyby: sweep from the front of the grid round to the chase position.
-    if (s.state === 'countdown' && s.clock > 0.5) {
+    if (s.state === 'countdown' && s.clock > 0.5 && !s.introPlayed) {
       const t = 1 - Math.min(1, (s.clock - 0.5) / 3.1), e = t * t * (3 - 2 * t);
       for (const h of s.humans) {
         const a = h.yaw + Math.PI + (1 - e) * Math.PI * 1.15, r = 15 - 7.5 * e, y = 7 - 4.6 * e;

@@ -260,3 +260,19 @@ table.results tr.me { background: rgba(8,217,214,.12); font-weight: 700; }
 }
 .ping { font-weight: 700; color: #9aa3c7; }
 .ping.good { color: #3ddc84; } .ping.ok { color: #ffd166; } .ping.bad { color: #ff4d6d; }
+
+/* ---------- Festival race intro ---------- */
+.intro { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+.intro .bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; transition: transform .8s cubic-bezier(.2,.8,.2,1); }
+.intro .bar.top { top: 0; } .intro .bar.bottom { bottom: 0; }
+.intro.out .bar.top { transform: translateY(-100%); } .intro.out .bar.bottom { transform: translateY(100%); }
+.intro .icard { position: absolute; left: 6vw; bottom: 17vh; max-width: 70vw; opacity: 0; transform: translateX(-40px); transition: opacity .6s, transform .6s cubic-bezier(.2,.8,.2,1); }
+.intro.show .icard { opacity: 1; transform: none; }
+.intro .kicker { display: inline-block; font-family: 'Orbitron'; font-weight: 700; font-size: 14px; letter-spacing: 3px; padding: 6px 12px; background: linear-gradient(90deg, #ff2e63, #ff7a00); color: #fff; }
+.intro .title { font-family: 'Orbitron'; font-weight: 900; font-style: italic; font-size: clamp(34px, 6.5vw, 86px); line-height: 1; margin-top: 10px; color: #fff; text-shadow: 0 6px 30px rgba(0,0,0,.6); }
+.intro .sub { font-size: clamp(16px, 1.8vw, 24px); color: #fff; margin-top: 10px; text-shadow: 0 2px 10px #000; font-weight: 600; }
+.intro .meta { margin-top: 10px; font-size: 15px; letter-spacing: 1px; color: #ffd166; text-shadow: 0 2px 8px #000; font-weight: 700; }
+.intro .skip { position: absolute; right: 3vw; bottom: 3.5vh; color: rgba(255,255,255,.75); font-size: 14px; letter-spacing: 1px; font-family: 'Orbitron'; }
+.screen.main { background: linear-gradient(90deg, rgba(5,6,14,.92) 0%, rgba(5,6,14,.55) 38%, rgba(5,6,14,0) 62%), linear-gradient(0deg, rgba(5,6,14,.5) 0%, rgba(5,6,14,0) 20%); }
+.live-tag { position: fixed; right: 24px; bottom: 20px; font-family: 'Orbitron'; font-size: 13px; letter-spacing: 2px; color: #fff; padding: 6px 12px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.2); border-radius: 4px; }
+.live-tag::first-letter { color: #ff2e63; }

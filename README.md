@@ -38,6 +38,11 @@ Story campaign · Meteor Storm · Mega Car · weapons & mystery boxes · jumps &
 
 ## Highlights
 
+- **Realistic cars.** A detailed concept supercar with a modelled cabin, real materials and LED lights, repainted per car, with distance level-of-detail so full grids stay smooth. Plus code-built bodies for the GT3 racer, classic and police cars, and a **monster truck** on 1.9 m tyres.
+- **Showcase scenarios with a festival intro.** Pick *Coastal Showdown*, *Storm Chaser*, *Monster Mayhem*, *Neon Heist*, *Alpine Rush* or *Golden Hour GP*: each opens with a drone sweep, title card and hero shot, and some change the race as it runs (a storm rolls in, fog lifts, the sun sets).
+- **Sunset Coast.** A beachfront circuit with an animated ocean, surf, sand and palms, pine forest and snow-capped mountains.
+- **Damage, smoke and nitro.** Hard hits scuff the paint, cost top speed and make the engine smoke and catch fire. Exhaust smoke on launch, glowing nitro and boost.
+- **Live gameplay trailer** behind the main menu: AI cars race while a director cuts between drone, trackside, orbit, wheel and head-on cameras.
 - **Runs anywhere, installs nothing.** Plain ES modules and Three.js from a CDN. No bundler, no `npm install`.
 - **Tuned arcade handling.** 120 Hz fixed-step physics with grip, slip-angle limited drifting, nitro and slope gravity.
 - **Sim Racing mode.** A separate simulation model at 480 Hz: Pacejka tyres, friction circle, load transfer, downforce, a real gearbox, ABS / TC, tyre temperatures and wear, plus live delta, sectors and a telemetry HUD. Three cars, two Grand Prix circuits, hotlaps against your ghost or single-class races, online too.
@@ -329,7 +334,8 @@ When joining, the game tries the local relay first and then the internet. The ho
 
 - **Star topology.** Clients connect to the host, and the host relays messages to everyone else.
 - **Local authority.** Each browser simulates its own car and broadcasts timestamped state 30 times a second (20 on the public MQTT fallback).
-- **Snapshot interpolation.** Remote cars are drawn slightly in the past, interpolating between real snapshots on a per-sender clock, so they move smoothly through packet jitter instead of jumping. The delay adapts per car to the measured packet interval and jitter: about 50 ms on a clean link, up to 250 ms on a bad one. Short gaps are extrapolated for up to 0.2 s.
+- **Prediction.** Rival cars are drawn where they are *now*: their latest snapshot is moved forward along an arc by its age plus the measured one-way delay, and corrections are blended out instead of snapping. In testing with 60–160 ms of random lag, rivals were shown about 2 m from their true position.
+- **Snapshot interpolation** (height, tilt and stunts). Remote cars' vertical motion is drawn slightly in the past, interpolating between real snapshots on a per-sender clock, so they move smoothly through packet jitter instead of jumping. The delay adapts per car to the measured packet interval and jitter: about 50 ms on a clean link, up to 250 ms on a bad one. Short gaps are extrapolated for up to 0.2 s.
 - **Background tabs keep racing.** A Web Worker timer keeps simulating and sending state while a tab is hidden or the browser throttles it, so switching tabs no longer freezes your car for everyone else.
 - **Heartbeats.** Host and clients ping every 2 s. A peer that goes silent for 12 s is dropped with a clear message instead of leaving the race stuck.
 - **Host authority.** The host simulates the AI and the police, runs knockout eliminations and decides when the race ends, so every player sees the same results.
@@ -337,6 +343,9 @@ When joining, the game tries the local relay first and then the internet. The ho
 - **Lobby toggles.** The host can turn mystery boxes and police on or off.
 - **Slow motion** is local-only, so it's turned off online.
 - **Powers as events.** When a power fires, every browser plays the effect and applies it to the cars it owns.
+- **Relay fan-out.** On the cloud relay, race state goes straight from each player to every other player instead of waiting for the host to re-send it.
+- **Fast channel.** Direct (WebRTC) players send race state over a second, unordered data channel, so one lost packet never holds up newer ones.
+- **Ping.** Measured every second and shown in the lobby (green, amber, red) and on the race HUD.
 - **Secure relay.** `relay-worker/` is a Cloudflare Worker that relays rooms over `wss://` on port 443, which works on networks that block peer-to-peer and the MQTT ports. The public game uses it first; if you fork the game, deploy your own (see `relay-worker/README.md`) and put its URL in `src/config.js`.
 - **Transports.** Internet rooms first try WebRTC data channels through [PeerJS](https://peerjs.com/) (direct, lowest latency). If a strict router, mobile hotspot or office network blocks that, the joiner falls back to a cloud relay: public MQTT brokers over secure WebSockets (EMQX, HiveMQ, Mosquitto). LAN rooms use the WebSocket relay in `serve.py`. Game traffic on the public relay is not encrypted end to end, so don't put personal information in player names.
 
@@ -352,11 +361,18 @@ velocity-rush/
 ├── serve.py              No-cache static server + LAN WebSocket relay
 ├── relay-worker/         Optional Cloudflare Worker room relay (wss:// on port 443)
 ├── stamp.py              Stamps a content-hash version on every module URL (run before each commit)
+├── assets/carconcept/    Realistic car model (glTF, Draco + KTX2) and its licence
 ├── docs/screenshots/     README images
 └── src/
     ├── main.js           Bootstrap
     ├── game.js           Renderer, bloom pipeline, 120 Hz fixed-step loop, split-screen viewports
-    ├── car.js            Car mesh and arcade vehicle physics
+    ├── car.js            Arcade vehicle physics, level of detail
+    ├── carmesh.js        Procedural car bodies (lofted cross-sections), monster truck, wings and liveries
+    ├── realcar.js        Loads and rigs the realistic car model
+    ├── damage.js         Car damage, engine smoke and fire, exhaust smoke, nitro glow
+    ├── intro.js          Festival race intro: drone sweep, title card, hero shot, jet flyover
+    ├── showcase.js       Live cinematic race behind the main menu
+    ├── nature.js         Ocean, beach, palms, forests, hills and snow-capped mountains
     ├── simcar.js         Sim Racing vehicle model (tyres, load transfer, aero, gearbox, ABS/TC, temperatures) and the open-wheel car body
     ├── simhud.js         Lap timer with live delta and sectors, Sim Racing telemetry HUD
     ├── track.js          Spline roads: sampling, nearest-point queries, road / kerb / wall meshes
@@ -395,6 +411,11 @@ velocity-rush/
 - **Tracks.** Every track is a centripetal Catmull-Rom spline sampled every ~2 m. The same samples drive the road meshes, wall collisions, lap counting, AI racing lines and the minimap.
 - **Open-world queries.** A spatial hash over road samples, trees and buildings keeps "which road am I on" and collision checks cheap.
 - **Car physics.** Velocity is split into forward and lateral parts in the car's frame. Grip bleeds off lateral speed, the handbrake lowers grip to start a drift, and the slip angle is capped so drifts stay controllable.
+
+## Credits
+
+- Realistic car body: **“Car Concept”** by Eric Chadwick, © Darmstadt Graphics Group GmbH, from the [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), based on a CC0 model by Unity Fan. Used unmodified on disk; at runtime it is repainted, rigged for steering and simplified for AI cars. The Khronos logos are not covered by the licence, and the parts carrying them are hidden. See `assets/carconcept/ATTRIBUTION.md`.
+- Built with [Three.js](https://threejs.org/) and [PeerJS](https://peerjs.com/).
 
 ## Roadmap
 

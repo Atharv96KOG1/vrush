@@ -1,4 +1,4 @@
-import { CARS, SIM_CARS, TRACKS, STORY, CHALLENGES, DIFFICULTY, carById } from './data.js';
+import { CARS, SIM_CARS, TRACKS, STORY, CHALLENGES, DIFFICULTY, carById, SCENARIOS } from './data.js';
 import { save, persist } from './save.js';
 import { RaceSession, fmtTime, TEAM_SIZE, TEAM_COLORS, FFA_COLORS } from './session-race.js';
 import { NetHost, NetClient, MAX_PLAYERS } from './net.js';
@@ -15,6 +15,7 @@ const pingClass = ms => 'ping' + (ms == null ? '' : ms < 80 ? ' good' : ms < 160
 const pingText = ms => (ms == null ? '… ms' : `${Math.round(ms)} ms`);
 const pingTag = (ms, host, id) => (host ? '' : ` · <span class="${pingClass(ms)}" data-ping="${id}">${pingText(ms)}</span>`);
 import { WorldSession } from './session-world.js';
+import { ShowcaseSession } from './showcase.js';
 import { initAudio, beep } from './audio.js';
 import { music } from './music.js';
 import { PhotoMode } from './photo.js';
@@ -80,8 +81,13 @@ export class UI {
 
   showMain() {
     this.toMenu();
+    // Live cinematic race behind the main menu (built once, kept between visits).
+    try {
+      this.game.showcase ??= new ShowcaseSession(this.game);
+      this.game.setSession(this.game.showcase);
+    } catch (e) { console.warn('Showcase unavailable', e); }
     const chapter = Math.min(save.story + 1, STORY.length);
-    this.mount(`<div class="screen">${this.credits()}
+    this.mount(`<div class="screen main">${this.credits()}<div class="live-tag">● LIVE · SUNSET COAST</div>
       <div class="title">VELOCITY<br>RUSH</div>
       <div class="subtitle">Street · Circuit · Open World</div>
       <div class="whatsnew">NEW · ☄️ Meteor Storm · 🍄 Mega Car · ⚡ Lightning · 🎁 Weapons · 🤸 Flips (F) · 🚨 Police</div>
@@ -118,9 +124,14 @@ export class UI {
     const node = this.mount(`<div class="screen">${this.credits()}
       <div class="h2">${humans === 2 ? 'LOCAL MULTIPLAYER' : 'QUICK RACE'}</div>
       <div class="desc">${humans === 2 ? 'Split-screen. P1 uses WASD, P2 uses the arrow keys. Gamepads map to players in connection order.' : 'Race the AI on any circuit, solo or with AI teammates.'}</div>
-      <div class="label">Track</div>
+      <div class="label">Showcase Scenario</div>
+      <div class="cards scen" style="max-width:820px;margin-top:0">
+        <button class="card ${!st.scenario ? 'sel' : ''}" data-scen=""><h3>🎛️ Custom Race</h3><p>Pick everything yourself below.</p></button>
+        ${SCENARIOS.map(x => `<button class="card ${st.scenario === x.id ? 'sel' : ''}" data-scen="${x.id}"><h3>${x.icon} ${x.name}</h3><p>${x.tag}</p><p class="spec">${TRACKS[x.track].name} · ${x.laps} laps${x.car ? ' · ' + carById(x.car).name : ''}${x.events ? ' · changing conditions' : ''}</p></button>`).join('')}
+      </div>
+      ${st.scenario ? '' : `<div class="label">Track</div>
       <div class="cards" style="max-width:820px;margin-top:0">${Object.entries(TRACKS).map(([id, t]) => `
-        <button class="card ${st.track === id ? 'sel' : ''}" data-track="${id}"><h3>${t.name}</h3><p>${t.desc}</p></button>`).join('')}</div>
+        <button class="card ${st.track === id ? 'sel' : ''}" data-track="${id}"><h3>${t.name}</h3><p>${t.desc}</p></button>`).join('')}</div>`}
       <div class="label">Mode</div>
       <div class="chips">${chips('mode', ['race', 'knockout'], v => TYPE_LABEL[v])}</div>
       <div class="label">Format</div>
@@ -158,16 +169,19 @@ export class UI {
       this.showSetup(humans);
     });
     node.querySelectorAll('[data-track]').forEach(b => b.onclick = () => { st.track = b.dataset.track; this.showSetup(humans); });
+    node.querySelectorAll('[data-scen]').forEach(b => b.onclick = () => { st.scenario = b.dataset.scen || null; this.showSetup(humans); });
     node.querySelectorAll('[data-coop]').forEach(b => b.onclick = () => { st.coop = b.dataset.coop === '1'; this.showSetup(humans); });
     node.querySelector('[data-start]').onclick = () => {
       const players = humans === 2
         ? [{ car: save.car, name: 'P1', power: save.power, color: paintOf(save.car), tune: tuneOf(save.car) }, { car: st.p2car, name: 'P2', power: st.p2power, color: paintOf(st.p2car), tune: tuneOf(st.p2car) }]
         : [{ car: save.car, name: 'YOU', power: save.power, color: paintOf(save.car), tune: tuneOf(save.car) }];
+      const sc = SCENARIOS.find(x => x.id === st.scenario);
+      if (sc?.car) players.forEach(p => { p.car = sc.car; p.color = carById(sc.car).color; p.tune = null; });
       this.startRace({
-        title: humans === 2 ? 'Local Multiplayer' : 'Quick Race',
-        type: st.mode, track: st.track, format: st.format,
-        laps: st.mode === 'knockout' ? 6 : st.laps,
-        difficulty: DIFFICULTY[st.diff], humans: players, coop: st.coop, powers: st.powers === 'on', weather: st.weather, police: st.police === 'on', items: (st.items ?? 'on') === 'on', chaos: st.chaos === 'on',
+        title: sc ? sc.name : humans === 2 ? 'Local Multiplayer' : 'Quick Race',
+        type: st.mode, track: sc?.track ?? st.track, format: sc && humans === 1 ? 'ffa' : st.format, scenario: sc?.id, classCar: sc?.car,
+        laps: st.mode === 'knockout' ? 6 : sc?.laps ?? st.laps,
+        difficulty: DIFFICULTY[st.diff], humans: players, coop: st.coop, powers: st.powers === 'on', weather: sc?.weather ?? st.weather, police: sc?.police || st.police === 'on', items: (st.items ?? 'on') === 'on', chaos: st.chaos === 'on',
       });
     };
   }
@@ -286,7 +300,7 @@ export class UI {
     if (this.net) this.leaveNet();
     this.net = net;
     if (net.role === 'host') {
-      net.setSettings(this.netSettings ??= { track: 'harbor', mode: 'race', format: 'ffa', laps: 3, diff: 'normal', powers: true, fill: true, weather: 'clear', items: true, police: false, chaos: false, sim: false, realism: 'standard' });
+      net.setSettings(this.netSettings ??= { track: 'harbor', mode: 'race', format: 'ffa', laps: 3, diff: 'normal', powers: true, fill: true, weather: 'clear', items: true, police: false, chaos: false, sim: false, realism: 'standard', scenario: '' });
     }
     this.netOff = [
       net.on('lobby', () => { if (this.inLobby) this.showLobby(); }),
@@ -336,8 +350,10 @@ export class UI {
         <span class="swatch" style="background:${hex(p.paint ?? carById(p.car).color)}"></span>
         <b>${esc(p.name)}</b>${p.host ? ' <span class="tag">HOST</span>' : ''}${p.id === net.localId ? ' <span class="tag good">YOU</span>' : ''}
         <span class="pmeta">${carById(p.car).name} · ${powerById(p.power).icon}${pingTag(net.rtt?.(p.id), p.host, p.id)}</span></div>`).join('')}</div>
-      <div class="label">Track</div>
-      <div class="chips">${chips('track', Object.keys(TRACKS), v => TRACKS[v].name)}</div>
+      <div class="label">Showcase Scenario</div>
+      <div class="chips">${chips('scenario', ['', ...SCENARIOS.map(x => x.id)], v => v ? `${SCENARIOS.find(x => x.id === v).icon} ${SCENARIOS.find(x => x.id === v).name}` : '🎛️ Custom')}</div>
+      ${st.scenario ? '' : `<div class="label">Track</div>
+      <div class="chips">${chips('track', Object.keys(TRACKS), v => TRACKS[v].name)}</div>`}
       <div class="label">Mode</div>
       <div class="chips">${chips('mode', ['race', 'knockout'], v => TYPE_LABEL[v])}</div>
       <div class="label">Format</div>
@@ -403,8 +419,10 @@ export class UI {
     const names = [...AI_NAMES].sort(() => Math.random() - 0.5);
     const rnd = a => a[Math.floor(Math.random() * a.length)];
     // Sim races are single-class: every car on the grid is the chosen sim car.
-    const ai = (team, color) => ({ id: 'ai' + names.length, kind: 'ai', name: names.pop(), car: st.sim || rnd(CARS).id, color, team, power: rnd(POWERS).id });
-    const human = (p, team) => ({ id: p.id, kind: 'player', name: p.name, car: st.sim || p.car, color: p.paint, team, power: p.power });
+    const sc = SCENARIOS.find(x => x.id === st.scenario);
+    const cls = st.sim || sc?.car;
+    const ai = (team, color) => ({ id: 'ai' + names.length, kind: 'ai', name: names.pop(), car: cls || rnd(CARS.filter(c => c.id !== 'monster')).id, color, team, power: rnd(POWERS).id });
+    const human = (p, team) => ({ id: p.id, kind: 'player', name: p.name, car: cls || p.car, color: cls ? null : p.paint, team, power: p.power });
     const n = TEAM_SIZE[st.format];
     if (n) {
       const A = [], B = [];
@@ -425,10 +443,11 @@ export class UI {
     const st = msg.settings;
     this.inLobby = false;
     this.lastOnline = msg;
+    const sc = SCENARIOS.find(x => x.id === st.scenario);
     this.startRace({
-      title: 'Online Race', type: st.mode, track: st.track, format: st.format,
-      laps: st.mode === 'knockout' ? 6 : st.laps, difficulty: DIFFICULTY[st.diff], powers: !st.sim && st.powers, weather: st.weather ?? 'clear',
-      items: !st.sim && (st.items ?? true), police: !st.sim && !!st.police, chaos: !st.sim && !!st.chaos,
+      title: sc ? `Online · ${sc.name}` : 'Online Race', type: st.mode, track: sc?.track ?? st.track, format: st.format, scenario: sc?.id, classCar: sc?.car,
+      laps: st.mode === 'knockout' ? 6 : sc?.laps ?? st.laps, difficulty: DIFFICULTY[st.diff], powers: !st.sim && st.powers, weather: sc?.weather ?? st.weather ?? 'clear',
+      items: !st.sim && (st.items ?? true), police: !st.sim && (!!st.police || !!sc?.police), chaos: !st.sim && !!st.chaos,
       sim: !!st.sim, realism: st.realism ?? 'standard',
       assists: st.sim ? { abs: save.sim?.abs ?? true, tc: save.sim?.tc ?? true, autoGear: save.sim?.autoGear ?? true, steer: save.sim?.steer ?? true } : undefined,
       humans: [this.me()], entries: msg.entries, net: this.net,
@@ -684,6 +703,7 @@ export class UI {
         Air tricks: jump with F or launch off a ramp, rotate with the keys, and land wheels-down. Land crooked and you crash.<br>
         Mystery boxes: drive through a <b>?</b> box for a missile, mine, oil slick, bubble shield or rocket boost, then press X.<br>
         Style points: tuck in behind a car to slipstream, pass close to cars for near misses, overtake and chain drifts. Landing tricks within 3 seconds builds a combo up to x5.</div>
+      <div class="desc small credits-note">Credits: realistic car body “Car Concept” by Eric Chadwick, © Darmstadt Graphics Group GmbH, from the Khronos glTF Sample Assets, licensed <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (based on a CC0 model by Unity Fan). Modified: repainted, rigged for steering and simplified for AI cars. Built with Three.js and PeerJS.</div>
       <div class="row"><button class="btn inline" data-go="showMain">Back</button></div></div>`);
   }
 

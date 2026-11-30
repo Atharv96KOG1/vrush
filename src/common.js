@@ -28,7 +28,7 @@ export class ChaseCam {
     } else {
       const big = c.mesh?.scale.x > 1.05 ? c.mesh.scale.x : 1;
       const dist = (this.mode === 0 ? 6.8 + sp * 1.6 : 10.5 + sp * 2.5) * big;
-      const h = (this.mode === 0 ? 2.5 : 3.8) * big;
+      const h = ((this.mode === 0 ? 2.5 : 3.8) + (c.spec.camH ?? 0)) * big;
       // Smooth the heading (so drifts swing the view) but stay locked to the car's position.
       if (!this.ready) { this.yaw = c.yaw; this.h = c.pos.y + h; this.ready = true; }
       let dy = c.yaw - this.yaw;
@@ -151,12 +151,15 @@ export function hideNearCameras(cars, cameras, radius = 3.4) {
   for (const c of cars) {
     if (c.eliminated || c.left) continue;
     const p = c.mesh.position;
-    let near = false;
+    let near = false, closest = Infinity;
     for (const cam of cameras) {
       const dx = cam.position.x - p.x, dy = cam.position.y - (p.y + 0.8), dz = cam.position.z - p.z;
-      if (dx * dx + dy * dy + dz * dz < radius * radius && !c.isHuman) near = true;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      closest = Math.min(closest, d2);
+      if (d2 < radius * radius && !c.isHuman) near = true;
     }
     c.mesh.visible = !near;
+    c.setLod?.(Math.sqrt(closest));
   }
 }
 
