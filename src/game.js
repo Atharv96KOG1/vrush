@@ -7,12 +7,20 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SpeedShader, SanitizeShader } from './post.js';
 import { MenuSession } from './session-menu.js';
 import { music } from './music.js';
+import { myMusic } from './mymusic.js';
 import { onTick } from './ticker.js';
 import { save, persist } from './save.js';
+import { QUALITY } from './config.js';
 
 // Physics runs on a fixed step so car handling is identical at any frame rate.
 const STEP = 1 / 120;
 const MAX_STEPS = 12;
+
+// Graphics quality. 'auto' starts high and steps down while the frame rate stays low.
+//   2 high: 1.5x pixels, soft shadows, bloom, realistic cars to 35 m
+//   1 medium: 1x pixels, plain shadows, bloom, realistic cars to 22 m
+//   0 low: 0.75x pixels, no shadows, no bloom, realistic cars to 10 m
+
 
 export class Game {
   constructor(container) {
@@ -37,6 +45,9 @@ export class Game {
     this.composer.addPass(this.post);
     this.composer.addPass(new OutputPass());
     this.bloomOn = true;
+    this.quality = save.quality ?? 'auto';
+    this.applyQuality(this.quality === 'low' ? 0 : this.quality === 'medium' ? 1 : 2);
+    this.fps = { frames: 0, t: 0, low: 0 };
     addEventListener('resize', () => {
       r.setSize(innerWidth, innerHeight);
       this.composer.setSize(innerWidth, innerHeight);
@@ -50,12 +61,20 @@ export class Game {
     this.lastFrameAt = this.last;
 
     music.muted = save.music === false;
+    if (save.radio) music.tune(save.radio);
+    myMusic.onChange = name => this.ui?.flashNote(`🎵 Now playing: ${name}`);
     addEventListener('keydown', e => {
       if (e.code === 'KeyM' && !e.repeat && !(e.target instanceof HTMLInputElement)) {
         save.music = music.muted;
         persist();
         music.setMuted(!music.muted);
         this.ui?.flashNote(music.muted ? '🔇 Music off (M)' : '🎵 Music on (M)');
+      }
+      if (e.code === 'KeyN' && !e.repeat && !(e.target instanceof HTMLInputElement)) {
+        const st = music.nextStation();
+        save.radio = st.id;
+        persist();
+        this.ui?.flashNote(`📻 ${st.name} · ${st.genre} (N)`);
       }
       if (e.code === 'KeyP' && !e.repeat && this.session.pausable && !this.session.over && !this.session.cfg?.net && !this.ui.pauseOpen) this.ui.photo();
       if (e.code === 'Escape' && this.session.pausable && !this.session.over) this.ui.togglePause();
@@ -75,10 +94,47 @@ export class Game {
 
   backToMenu() { this.setSession(this.menu); }
 
+  /** Sets a quality level (see QUALITY); safe to call during play. */
+  applyQuality(level) {
+    const r = this.renderer;
+    QUALITY.level = level;
+    QUALITY.lodDist = [10, 22, 35][level];
+    r.setPixelRatio(Math.min(window.devicePixelRatio, [0.75, 1, 1.5][level]));
+    r.setSize(innerWidth, innerHeight);
+    this.composer?.setPixelRatio?.(r.getPixelRatio());
+    this.composer?.setSize(innerWidth, innerHeight);
+    r.shadowMap.enabled = level > 0;
+    r.shadowMap.type = level > 1 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    r.shadowMap.needsUpdate = true;
+    this.bloomOn = level > 0;
+    // Materials compiled for the old shadow setting need recompiling.
+    this.session?.scene?.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+  }
+
+  setQuality(q) {
+    this.quality = q;
+    save.quality = q;
+    persist();
+    this.applyQuality(q === 'low' ? 0 : q === 'medium' ? 1 : 2);
+  }
+
+  /** Auto mode: if the game runs under ~40 fps for 4 seconds, step quality down. */
+  watchFps(dt) {
+    if (this.quality !== 'auto' || QUALITY.level === 0 || document.hidden) return;
+    const f = this.fps;
+    f.frames++; f.t += dt;
+    if (f.t < 2) return;
+    const fps = f.frames / f.t;
+    f.frames = 0; f.t = 0;
+    f.low = fps < 40 ? f.low + 1 : 0;
+    if (f.low >= 2) { f.low = 0; this.applyQuality(QUALITY.level - 1); this.ui?.flashNote(`⚙️ Graphics lowered to ${['Low', 'Medium'][QUALITY.level]} for smooth play`); }
+  }
+
   frame() {
     const now = performance.now();
     this.lastFrameAt = now;
     const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.watchFps(dt);
     this.last = now;
     const s = this.session;
     if (!this.paused) {

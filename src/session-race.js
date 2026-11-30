@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TRACKS, THEMES, CARS, AI_NAMES, carById, PAYOUT, tuneSpec, SCENARIOS } from './data.js';
 import { RaceIntro } from './intro.js';
 import { CarFX } from './damage.js';
+import { music } from './music.js';
 import { Track } from './track.js';
 import { Car } from './car.js';
 import { AIDriver } from './ai.js';
@@ -9,7 +10,7 @@ import { readControls, IDLE } from './input.js';
 import { canvasTex, makeEnvMap, makeSky, makeLights, buildCircuitScenery, makeLabel, groundMesh } from './env.js';
 import { ChaseCam, collideCars, Smoke, hideNearCameras, disposeScene } from './common.js';
 import { HUD, Minimap } from './hud.js';
-import { EngineSound, beep } from './audio.js';
+import { EngineSound, beep, impact, audio } from './audio.js';
 import { Sparks, Rings, Trail } from './fx.js';
 import { PowerSystem, POWERS } from './powers.js';
 import { StyleTracker } from './style.js';
@@ -183,6 +184,11 @@ export class RaceSession {
     // Showcase scenario: festival intro, then events that change the race as it runs.
     this.scenario = SCENARIOS.find(x => x.id === cfg.scenario) ?? null;
     this.events = [...(this.scenario?.events ?? [])];
+    // Each scenario tunes the radio to a station that suits it (your own songs stay on).
+    if (this.scenario?.radio && music.current.id !== 'mine' && music.current.id !== this.scenario.radio) {
+      const st = music.tune(this.scenario.radio);
+      game.ui?.flashNote(`📻 ${st.name} · ${st.genre} (N to change)`);
+    }
     if (cfg.intro !== false) { this.state = 'intro'; this.intro = new RaceIntro(this, this.scenario); this.introPlayed = true; }
     this.lastCount = 4;
     this.time = 0;
@@ -308,7 +314,7 @@ export class RaceSession {
       if (car.isHuman) {
         car.cam = new ChaseCam(car);
         car.prevPower = false;
-        car.engine = new EngineSound();
+        car.engine = new EngineSound(car.spec.body ?? 'sport');
         if (this.theme.night) {
           const spot = new THREE.SpotLight(0xfff2d0, 400, 120, 0.55, 0.5, 1.4);
           spot.position.set(0, 1, 1.8);
@@ -507,6 +513,7 @@ export class RaceSession {
     collideCars(solid, (a, b, x, y, z, v) => {
       this.fx.sparks.emit(x, y, z, Math.min(40, v * 3), 0xffc46b, 7, 3);
       if (this.state === 'race') for (const c of [a, b]) this.carfx.hit(c, (v - 6) * 0.012);
+      if (a.isHuman || b.isHuman) impact(v);
       for (const c of [a, b]) if (c.cam) c.cam.shake = Math.max(c.cam.shake, Math.min(1, v / 15));
       this.action?.onHit(a, b, v);
     });
@@ -535,6 +542,7 @@ export class RaceSession {
       const vn = car.vx * rx + car.vz * rz;
       if (vn > 0) this.action?.onWall(car, vn);
       if (vn > 7 && this.state === 'race') this.carfx.hit(car, (vn - 7) * 0.01);
+      if (vn > 6 && car.isHuman && !car.wallSnd) { impact(vn * 0.7); car.wallSnd = 0.4; }
       if (vn > 4 && Math.random() < 0.5) {
         this.fx.sparks.emit(car.pos.x + rx * 1.1, car.pos.y + 0.5, car.pos.z + rz * 1.1, Math.min(30, vn * 2), 0xffd27a, 6, 3);
         if (car.cam) car.cam.shake = Math.max(car.cam.shake, Math.min(0.8, vn / 20));
@@ -767,6 +775,32 @@ export class RaceSession {
 
   // ---------- Per-frame presentation ----------
 
+  /** The two rivals nearest the camera get a quiet engine placed in 3D (single player view only). */
+  rivalAudio(dt) {
+    const { ctx } = audio();
+    for (const h of this.humans) if (h.wallSnd > 0) h.wallSnd = Math.max(0, h.wallSnd - dt) || 0;
+    if (!ctx || this.humans.length !== 1 || this.state === 'intro') return;
+    const cam = this.humans[0].cam.camera, L = ctx.listener, t = ctx.currentTime;
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    if (L.positionX) {
+      L.positionX.setTargetAtTime(cam.position.x, t, 0.05); L.positionY.setTargetAtTime(cam.position.y, t, 0.05); L.positionZ.setTargetAtTime(cam.position.z, t, 0.05);
+      L.forwardX.setTargetAtTime(fwd.x, t, 0.05); L.forwardY.setTargetAtTime(fwd.y, t, 0.05); L.forwardZ.setTargetAtTime(fwd.z, t, 0.05);
+    }
+    const near = this.cars.filter(c => !c.isHuman && !c.eliminated && c.wreck <= 0)
+      .map(c => [c, c.pos.distanceToSquared(cam.position)]).filter(([, d]) => d < 90 * 90).sort((a, b) => a[1] - b[1]).slice(0, 2);
+    this.rivalSnd ??= [];
+    for (let k = 0; k < 2; k++) {
+      const pair = near[k];
+      let snd = this.rivalSnd[k];
+      if (pair && (!snd || snd.car !== pair[0])) { snd?.engine.stop(); snd = this.rivalSnd[k] = { car: pair[0], engine: new EngineSound(pair[0].spec.body ?? 'sport', { spatial: true }) }; }
+      if (!pair && snd) { snd.engine.stop(); this.rivalSnd[k] = null; continue; }
+      if (!snd) continue;
+      const c = snd.car;
+      snd.engine.place(c.pos.x, c.pos.y + 0.5, c.pos.z);
+      snd.engine.update(Math.abs(c.fwdSpeed) / c.spec.maxSpeed, c.input?.throttle ?? 0.8, c.nitroOn, c.engineRatio ?? null);
+    }
+  }
+
   /** Scenario events fire when the race leader starts the given lap. */
   runEvents() {
     const lead = Math.max(...this.cars.map(c => c.lap));
@@ -805,6 +839,7 @@ export class RaceSession {
   frame(dt) {
     this.scenery.userData.update?.(performance.now() / 1000);
     this.carfx.update(dt, this.cars);
+    this.rivalAudio(dt);
     for (const car of this.cars) {
       if (car.eliminated || car.wreck > 0) continue;
       car.syncMesh();
@@ -864,7 +899,8 @@ export class RaceSession {
         cam.lookAt(h.pos.x, h.pos.y + 1, h.pos.z);
       }
       if (h.kmh >= 300) unlock('speed300');
-      h.engine.update(Math.abs(h.fwdSpeed) / h.spec.maxSpeed, h.input?.throttle ?? 0, h.nitroOn, h.engineRatio);
+      h.engine.update(Math.abs(h.fwdSpeed) / h.spec.maxSpeed, h.input?.throttle ?? 0, h.nitroOn || h.turbo > 0 || h.shockNitro > 0, h.engineRatio,
+        { slip: h.drifting ? Math.abs(h.latSpeed) / 9 : h.braking && Math.abs(h.fwdSpeed) > 20 && h.lockF ? 0.6 : 0, speed: Math.abs(h.fwdSpeed) });
       if (h.simHud) h.simHud.update(h, h.lapTimer);
       this.hud.set(i, this.hudFor(h));
     });
@@ -945,6 +981,7 @@ export class RaceSession {
     this.scene.environment?.dispose();
     this.unsub?.forEach(f => f());
     for (const h of this.humans) h.engine.stop();
+    for (const r of this.rivalSnd ?? []) r?.engine.stop();
     this.hud.dispose();
     this.smoke.dispose();
     disposeScene(this.scene);

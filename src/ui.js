@@ -17,7 +17,8 @@ const pingTag = (ms, host, id) => (host ? '' : ` · <span class="${pingClass(ms)
 import { WorldSession } from './session-world.js';
 import { ShowcaseSession } from './showcase.js';
 import { initAudio, beep } from './audio.js';
-import { music } from './music.js';
+import { music, STATIONS } from './music.js';
+import { myMusic } from './mymusic.js';
 import { PhotoMode } from './photo.js';
 import { toast } from './achieve.js';
 import { POWERS, powerById } from './powers.js';
@@ -103,6 +104,7 @@ export class UI {
         <button class="btn" data-go="showGarage">Garage<small>Buy and choose your car</small></button>
         <button class="btn alt" data-go="showPowers">Super Powers<small>Equipped: ${powerById(save.power).icon} ${powerById(save.power).name} · ${save.powers.length}/${POWERS.length} unlocked</small></button>
         <button class="btn" data-go="showAchievements">Achievements<small>${Object.keys(save.ach).length}/${ACHIEVEMENTS.length} unlocked</small></button>
+        <button class="btn alt" data-go="showRadio">Radio & Music<small>📻 ${esc(music.current.name)} · 5 live stations + your own songs (N)</small></button>
         <button class="btn" data-go="showControls">Controls</button>
       </div></div>`);
   }
@@ -677,6 +679,40 @@ export class UI {
 
   // ---------- Controls ----------
 
+  // ---------- Radio ----------
+
+  async showRadio() {
+    this.toMenu();
+    await myMusic.ready;
+    const cur = music.pending != null ? STATIONS[music.pending] : music.current;
+    const node = this.mount(`<div class="screen">${this.credits()}
+      <div class="h2">RADIO & MUSIC</div>
+      <div class="desc">Five live stations, composed in real time so songs build, drop and change as you race. Or play your own songs. Press <kbd>N</kbd> any time to change station, <kbd>M</kbd> to mute.</div>
+      <div class="label">Stations</div>
+      <div class="cards" style="max-width:820px;margin-top:0">${STATIONS.map(st => `
+        <button class="card ${cur.id === st.id ? 'sel' : ''}" data-st="${st.id}" ${st.id === 'mine' && !myMusic.tracks.length ? 'disabled' : ''}>
+          <h3>📻 ${st.name}</h3><p>${st.genre}${st.id === 'mine' ? ` · ${myMusic.tracks.length} song${myMusic.tracks.length === 1 ? '' : 's'}` : ` · ${st.bpm} BPM`}</p></button>`).join('')}</div>
+      <div class="label">My Music</div>
+      <div class="desc small">Add songs from your computer (MP3, M4A, OGG, WAV). They stay in this browser only and are never uploaded. Playback is shuffled with crossfades.</div>
+      <div class="row"><label class="btn inline primary" style="cursor:pointer">＋ Add songs<input type="file" accept="audio/*" multiple data-add hidden></label>
+        ${myMusic.tracks.length ? '<button class="btn inline" data-skip>⏭ Skip song</button>' : ''}</div>
+      <div class="tracks">${myMusic.tracks.map(t => `<div class="track"><span>🎵 ${esc(t.name)}</span><button class="chip" data-del="${t.id}">✕</button></div>`).join('') || '<div class="desc small">No songs yet.</div>'}</div>
+      <div class="row"><button class="btn inline" data-go="showMain">Back</button></div></div>`);
+    const pick = id => { const st = music.tune(id); save.radio = st.id; persist(); this.flashNote(`📻 ${st.name} · ${st.genre}`); this.showRadio(); };
+    node.querySelectorAll('[data-st]').forEach(b => b.onclick = () => pick(b.dataset.st));
+    node.querySelector('[data-add]').onchange = async e => {
+      const n = (await myMusic.add([...e.target.files])).length;
+      this.flashNote(`🎵 ${n} song${n === 1 ? '' : 's'} in My Music`);
+      pick('mine');
+    };
+    node.querySelector('[data-skip]')?.addEventListener('click', () => myMusic.skip());
+    node.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      await myMusic.remove(b.dataset.del);
+      if (!myMusic.tracks.length && music.current.id === 'mine') music.tune('synth');
+      this.showRadio();
+    });
+  }
+
   showControls() {
     this.toMenu();
     this.mount(`<div class="screen full">
@@ -703,8 +739,11 @@ export class UI {
         Air tricks: jump with F or launch off a ramp, rotate with the keys, and land wheels-down. Land crooked and you crash.<br>
         Mystery boxes: drive through a <b>?</b> box for a missile, mine, oil slick, bubble shield or rocket boost, then press X.<br>
         Style points: tuck in behind a car to slipstream, pass close to cars for near misses, overtake and chain drifts. Landing tricks within 3 seconds builds a combo up to x5.</div>
+      <div class="label">Graphics</div>
+      <div class="chips">${['auto', 'high', 'medium', 'low'].map(q => `<button class="chip ${this.game.quality === q ? 'on' : ''}" data-q="${q}">${{ auto: 'AUTO · lowers itself if FPS drops', high: 'HIGH', medium: 'MEDIUM', low: 'LOW · fastest' }[q]}</button>`).join('')}</div>
       <div class="desc small credits-note">Credits: realistic car body “Car Concept” by Eric Chadwick, © Darmstadt Graphics Group GmbH, from the Khronos glTF Sample Assets, licensed <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (based on a CC0 model by Unity Fan). Modified: repainted, rigged for steering and simplified for AI cars. Built with Three.js and PeerJS.</div>
       <div class="row"><button class="btn inline" data-go="showMain">Back</button></div></div>`);
+    document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { this.game.setQuality(b.dataset.q); this.showControls(); });
   }
 
   // ---------- In-game overlays ----------

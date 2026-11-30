@@ -276,3 +276,6 @@ table.results tr.me { background: rgba(8,217,214,.12); font-weight: 700; }
 .screen.main { background: linear-gradient(90deg, rgba(5,6,14,.92) 0%, rgba(5,6,14,.55) 38%, rgba(5,6,14,0) 62%), linear-gradient(0deg, rgba(5,6,14,.5) 0%, rgba(5,6,14,0) 20%); }
 .live-tag { position: fixed; right: 24px; bottom: 20px; font-family: 'Orbitron'; font-size: 13px; letter-spacing: 2px; color: #fff; padding: 6px 12px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.2); border-radius: 4px; }
 .live-tag::first-letter { color: #ff2e63; }
+.tracks { max-width: 640px; margin-top: 10px; display: grid; gap: 6px; }
+.track { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(255,255,255,.06); border-left: 3px solid var(--accent2); }
+.card[disabled] { opacity: .4; cursor: not-allowed; }

@@ -119,12 +119,12 @@ export const PAYOUT = [600, 400, 260, 160, 100, 60];
 // Showcase scenarios (Quick Race and online): a themed event with a cinematic intro,
 // set conditions, optional vehicle class and events that change the race as it runs.
 export const SCENARIOS = [
-  { id: 'coastal', name: 'Coastal Showdown', tag: 'Sun, surf and six supercars along the beach', icon: '🌅', track: 'coast', weather: 'sunset', laps: 3, jets: true },
-  { id: 'storm', name: 'Storm Chaser', tag: 'Clear skies at the start. Not for long.', icon: '⛈️', track: 'harbor', weather: 'clear', laps: 3, events: [{ lap: 2, weather: 'rain', msg: '⛈️ STORM ROLLING IN · GRIP DOWN' }] },
-  { id: 'monster', name: 'Monster Mayhem', tag: 'Six monster trucks. One canyon. No brakes needed.', icon: '🛻', track: 'canyon', weather: 'clear', laps: 2, car: 'monster' },
-  { id: 'heist', name: 'Neon Heist', tag: 'Outrun the police through the city at night', icon: '🚨', track: 'neon', weather: 'clear', laps: 3, police: true },
-  { id: 'alpine', name: 'Alpine Rush', tag: 'Ice, snow and very little grip', icon: '🏔️', track: 'glacier', weather: 'fog', laps: 2, events: [{ lap: 2, weather: 'clear', msg: '☀️ FOG LIFTING' }] },
-  { id: 'sunsetgp', name: 'Golden Hour GP', tag: 'Daylight fades to sunset over the forest', icon: '🌲', track: 'harbor', weather: 'clear', laps: 3, jets: true, events: [{ lap: 2, weather: 'sunset', msg: '🌇 GOLDEN HOUR' }] },
+  { id: 'coastal', radio: 'house', name: 'Coastal Showdown', tag: 'Sun, surf and six supercars along the beach', icon: '🌅', track: 'coast', weather: 'sunset', laps: 3, jets: true },
+  { id: 'storm', radio: 'dnb', name: 'Storm Chaser', tag: 'Clear skies at the start. Not for long.', icon: '⛈️', track: 'harbor', weather: 'clear', laps: 3, events: [{ lap: 2, weather: 'rain', msg: '⛈️ STORM ROLLING IN · GRIP DOWN' }] },
+  { id: 'monster', radio: 'phonk', name: 'Monster Mayhem', tag: 'Six monster trucks. One canyon. No brakes needed.', icon: '🛻', track: 'canyon', weather: 'clear', laps: 2, car: 'monster' },
+  { id: 'heist', radio: 'trap', name: 'Neon Heist', tag: 'Outrun the police through the city at night', icon: '🚨', track: 'neon', weather: 'clear', laps: 3, police: true },
+  { id: 'alpine', radio: 'dnb', name: 'Alpine Rush', tag: 'Ice, snow and very little grip', icon: '🏔️', track: 'glacier', weather: 'fog', laps: 2, events: [{ lap: 2, weather: 'clear', msg: '☀️ FOG LIFTING' }] },
+  { id: 'sunsetgp', radio: 'synth', name: 'Golden Hour GP', tag: 'Daylight fades to sunset over the forest', icon: '🌲', track: 'harbor', weather: 'clear', laps: 3, jets: true, events: [{ lap: 2, weather: 'sunset', msg: '🌇 GOLDEN HOUR' }] },
 ];
 
 export const WEATHER = {

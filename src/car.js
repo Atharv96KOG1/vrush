@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import { buildCarMesh, WHEEL_R } from './carmesh.js';
+import { QUALITY } from './config.js';
 
 export { buildCarMesh };
 
@@ -174,7 +175,7 @@ export class Car {
   /** Picks the detailed or light body from the distance to the nearest camera. */
   setLod(dist) {
     if (!this.lods) return;
-    const near = dist < 35;
+    const near = dist < QUALITY.lodDist;
     this.lods[0].group.visible = near;
     this.lods[1].group.visible = !near;
   }

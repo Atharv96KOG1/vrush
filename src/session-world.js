@@ -108,7 +108,7 @@ export class WorldSession {
       const x = ns.px[si] - ns.tz[si] * side, z = ns.pz[si] + ns.tx[si] * side;
       car.place(x, z, Math.atan2(ns.tx[si], ns.tz[si]), roadHeight(x, z) + ROAD_LIFT);
       car.cam = new ChaseCam(car, terrainHeight);
-      car.engine = new EngineSound();
+      car.engine = new EngineSound(car.spec.body ?? 'sport');
       car.sprint = null;
       car.trapCool = 0;
       car.prevBtn = { cam: false, reset: false, power: false };
@@ -584,7 +584,7 @@ export class WorldSession {
       h.prevBtn.cam = c.cam; h.prevBtn.reset = c.reset;
       h.cam.update(dt);
       if (h.kmh >= 300) unlock('speed300');
-      h.engine.update(Math.abs(h.fwdSpeed) / h.spec.maxSpeed, h.input?.throttle ?? 0, h.nitroOn);
+      h.engine.update(Math.abs(h.fwdSpeed) / h.spec.maxSpeed, h.input?.throttle ?? 0, h.nitroOn, null, { slip: h.drifting ? Math.abs(h.latSpeed) / 9 : 0, speed: Math.abs(h.fwdSpeed) });
 
       if (h.sprint) {
         const s = h.sprint, cp = s.def.cps[s.next], t = s.def.t, ring = this.cpRings[i];

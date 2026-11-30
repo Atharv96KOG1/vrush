@@ -66,7 +66,10 @@ Story campaign · Meteor Storm · Mega Car · weapons & mystery boxes · jumps &
 - **Cinematic post-processing.** Speed-reactive motion blur and chromatic aberration, a vignette, and camera shake on impacts.
 - **Rewind.** Hold `Q` to roll the race back up to 8 seconds, 3 times per race.
 - **Photo mode.** Freeze the action, orbit the camera, apply film looks and save a PNG.
-- **Live soundtrack.** Synthwave music is generated in real time and intensifies with your speed and nitro.
+- **In-game radio.** Five original stations composed live in the browser: *Vice Phonk* (drift phonk), *Bass Rush* (drum & bass), *Low City* (trap), *Sunset House* (tropical house) and *Nightdrive* (synthwave). Songs build, drop and break down, and hooks are regenerated every phrase, so nothing loops the same way. Each scenario tunes to a station that suits it. Press `N` to change station.
+- **My Music.** Add your own songs (MP3, M4A, OGG, WAV) on the Radio screen. They're stored only in your browser and play shuffled with crossfades.
+- **Engine sound built like a real engine.** The exhaust note follows the cylinder firing frequency for each car (V8, V12, flat-6, turbo four, big-block truck, F1-style V6), with load-sensitive tone, gear shifts, a rev limiter, turbo whistle and blow-off, exhaust pops on lift-off, tyre squeal, wind and impact sounds. The two nearest rivals are heard in 3D.
+- **Auto graphics quality.** Starts on High and steps down to Medium or Low if the frame rate stays under 40 fps, in single player and online. You can also set it yourself on the Controls screen.
 - **Boost pads and car tuning.** Glowing pads on every circuit, plus engine, grip and nitro upgrades for each car.
 - **Procedural audio.** Music, engine and UI sounds are all synthesized with WebAudio, so the game ships with no audio files.
 
@@ -313,6 +316,7 @@ Rivals pick up and fire items too. Watch for **MISSILE INCOMING!**
 | Rewind (hold) | `Q` | | Back |
 | Photo mode | `P` | | |
 | Music on / off | `M` | | |
+| Next radio station | `N` | | |
 | Pause | `Esc` | | |
 
 Drifting fills the nitro bar. Driving off the tarmac costs speed.
@@ -386,7 +390,8 @@ velocity-rush/
     ├── items.js          Mystery boxes, missiles, mines, oil slicks, shields and rocket boosts
     ├── rewind.js         Snapshot ring buffer for rewinding races
     ├── photo.js          Photo mode orbit camera and PNG export
-    ├── music.js          Procedural synthwave soundtrack
+    ├── music.js          In-game radio: five live-composed stations
+    ├── mymusic.js        My Music station: your own songs, stored in IndexedDB
     ├── post.js           Speed blur, chromatic aberration, vignette and film looks
     ├── fx.js             Sparks, shockwave rings, shield shader, light trails
     ├── session-race.js   Circuit races: grid, laps, ranking, teams, knockout, goals, network sync
@@ -400,7 +405,7 @@ velocity-rush/
     ├── hud.js            HUD overlay and minimap
     ├── ui.js             Menus, story, garage, powers, lobby, pause and results screens
     ├── input.js          Keyboard and gamepad mapping
-    ├── audio.js          Synthesized engine and UI sounds
+    ├── audio.js          Engine synthesis (firing harmonics, gears, turbo, pops, squeal, wind), impacts
     ├── save.js           localStorage persistence
     └── data.js           Cars, tracks, story chapters, challenges
 ```
