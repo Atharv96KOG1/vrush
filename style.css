@@ -285,3 +285,15 @@ table.results tr.me { background: rgba(8,217,214,.12); font-weight: 700; }
 .netpanel table { width: 100%; margin-top: 6px; border-collapse: collapse; }
 .netpanel th { text-align: left; color: #9aa3c7; font-weight: 600; }
 .netpanel td, .netpanel th { padding: 2px 6px 2px 0; }
+
+/* ---------- Friends ---------- */
+.mycode { font-family: 'Orbitron'; font-size: 26px; font-weight: 900; letter-spacing: 3px; padding: 6px 14px; background: rgba(255,255,255,.08); border-left: 3px solid var(--accent2); }
+.friend { display: flex; align-items: center; gap: 10px; max-width: 640px; padding: 8px 12px; margin-top: 6px; background: rgba(255,255,255,.06); }
+.friend .dot { width: 10px; height: 10px; border-radius: 50%; background: #555a66; flex: none; }
+.friend .dot.on { background: #3ddc84; box-shadow: 0 0 8px #3ddc84; }
+.friend .fcode { color: var(--muted); font-size: 13px; }
+.friend .factions { margin-left: auto; display: flex; gap: 6px; }
+.net-status.ok { color: #3ddc84; }
+.popup { position: fixed; right: 20px; top: 70px; z-index: 50; max-width: 340px; padding: 12px 14px; background: rgba(10,12,22,.95); border: 1px solid rgba(255,255,255,.2); border-left: 3px solid var(--accent); border-radius: 8px; font-size: 15px; animation: popin .25s ease-out; }
+.popup .row { margin-top: 8px; gap: 8px; }
+@keyframes popin { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }

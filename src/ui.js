@@ -10,6 +10,10 @@ const tuneOf = id => save.upgrades?.[id] ?? null;
 // The LAN relay only exists when the game is served by serve.py on this machine or network.
 const LOCAL_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/.test(location.hostname);
 const hex = c => '#' + c.toString(16).padStart(6, '0');
+const friendsLine = () => {
+  const n = social.state.incoming?.length ?? 0, on = social.onlineCount;
+  return `${n ? `🔔 ${n} request${n > 1 ? 's' : ''} · ` : ''}${on} online · your code ${prettyCode(social.code)}`;
+};
 // Lobby ping badge: green under 80 ms, amber under 160, red above.
 const pingClass = ms => 'ping' + (ms == null ? '' : ms < 80 ? ' good' : ms < 160 ? ' ok' : ' bad');
 const pingText = ms => (ms == null ? '… ms' : `${Math.round(ms)} ms`);
@@ -20,6 +24,7 @@ import { initAudio, beep } from './audio.js';
 import { music, STATIONS } from './music.js';
 import { myMusic } from './mymusic.js';
 import { SEASONS } from './graphics.js';
+import { social, prettyCode, parseCode } from './social.js';
 import { PhotoMode } from './photo.js';
 import { toast } from './achieve.js';
 import { POWERS, powerById } from './powers.js';
@@ -75,6 +80,7 @@ export class UI {
 
   toMenu() {
     this.pauseOpen = false;
+    this.inFriends = false;
     if (this.game.session !== this.game.menu) this.game.backToMenu();
     this.game.menu.showCar(save.car, paintOf(save.car));
   }
@@ -99,6 +105,7 @@ export class UI {
         <button class="btn" data-go="showQuick">Quick Race<small>1v1 · 2v2 · 3v3 · 6-car free-for-all vs AI</small></button>
         <button class="btn sim" data-go="showSim">Sim Racing<small>Real tyre physics · telemetry · GP circuits · hotlaps</small></button>
         <button class="btn" data-go="showLocal">Local Multiplayer<small>2 players, split-screen, same keyboard or gamepads</small></button>
+        <button class="btn alt" data-go="showFriends">Friends<small>${friendsLine()}</small></button>
         <button class="btn alt" data-go="showOnline">Online Multiplayer<small>Up to ${MAX_PLAYERS} players over the internet · room codes</small></button>
         <button class="btn" data-go="showChallenges">Challenges<small>Time trial · Drift · Knockout</small></button>
         <button class="btn alt" data-go="showWorld">Open World Tour<small>Free roam, coins, speed traps, sprint races</small></button>
@@ -256,6 +263,92 @@ export class UI {
 
   me() { return { name: save.name ?? 'Racer', car: save.car, power: save.power, paint: paintOf(save.car), color: paintOf(save.car), tune: tuneOf(save.car) }; }
 
+  /** Joins a room by code from anywhere (used by friend invites). */
+  joinRoom(code) {
+    if (this.connecting) return;
+    this.showOnline();
+    const input = this.root.querySelector('[data-code]');
+    if (!input) return;
+    input.value = code;
+    this.root.querySelector('[data-join]').click();
+  }
+
+  // ---------- Friends ----------
+
+  showFriends(msg = '') {
+    this.toMenu();
+    this.inFriends = true;
+    const st = social.state, online = social.status === 'online';
+    const row = (f, actions) => `<div class="friend"><span class="dot ${f.online ? 'on' : ''}"></span><b>${esc(f.name)}</b><span class="fcode">${prettyCode(f.id)}${f.car && f.online ? ' · ' + esc(carById(f.car).name) : ''}</span><span class="factions">${actions}</span></div>`;
+    const hosting = !!(this.net && this.net.code);
+    const node = this.mount(`<div class="screen">${this.credits()}
+      <div class="h2">FRIENDS</div>
+      <div class="desc">Share your friend code. When someone adds you, accept their request, then invite each other straight into online races.</div>
+      <div class="label">Your friend code</div>
+      <div class="row" style="margin-top:0"><div class="mycode">${prettyCode(social.code)}</div><button class="chip" data-copy>Copy</button>
+        <span class="net-status ${online ? 'ok' : ''}" style="margin-left:10px">${online ? '● Connected' : social.status === 'connecting' ? 'Connecting…' : 'Offline · retrying'}</span></div>
+      <div class="label">Your name</div>
+      <div class="row" style="margin-top:0"><input class="field" data-name maxlength="12" value="${esc(save.name ?? 'Racer')}"><button class="btn inline" data-savename>Save</button></div>
+      <div class="label">Add a friend</div>
+      <div class="row" style="margin-top:0"><input class="field code" data-friend maxlength="11" placeholder="ABCDE-FGHJK" autocomplete="off" spellcheck="false" style="width:220px"><button class="btn inline primary" data-add ${online ? '' : 'disabled'}>Send Request</button></div>
+      <div class="net-status" data-msg>${esc(msg)}</div>
+      ${st.incoming?.length ? `<div class="label">Friend requests</div>${st.incoming.map(f => row(f, `<button class="chip on" data-accept="${f.id}">Accept</button><button class="chip" data-decline="${f.id}">Decline</button>`)).join('')}` : ''}
+      ${st.outgoing?.length ? `<div class="label">Sent requests</div>${st.outgoing.map(f => row(f, `<span class="tag">Waiting</span><button class="chip" data-cancel="${f.id}">Cancel</button>`)).join('')}` : ''}
+      <div class="label">Friends · ${social.onlineCount} online</div>
+      ${st.friends?.length ? st.friends.map(f => row(f, `${f.online ? `<button class="chip ${hosting ? 'on' : ''}" data-invite="${f.id}" ${hosting ? '' : 'disabled title="Host or join an online room first"'}>Invite</button>` : ''}<button class="chip" data-remove="${f.id}">Remove</button>`)).join('') : '<div class="desc small">No friends yet. Send your code to someone, or add theirs above.</div>'}
+      ${hosting ? '' : '<div class="desc small" style="margin-top:10px">To invite friends into a race, open Online Multiplayer and host or join a room. Your online friends are listed in the lobby.</div>'}
+      <div class="row"><button class="btn inline" data-back>Back</button></div></div>`);
+    const msgEl = node.querySelector('[data-msg]');
+    node.querySelector('[data-copy]').onclick = () => { navigator.clipboard?.writeText(prettyCode(social.code)); toast('FRIENDS', '📋 Friend code copied'); };
+    node.querySelector('[data-savename]').onclick = () => {
+      save.name = node.querySelector('[data-name]').value.replace(/[^\w \-]/g, '').trim().slice(0, 12) || 'Racer';
+      persist();
+      social.setProfile({ name: save.name, car: save.car });
+      toast('FRIENDS', '✅ Name saved');
+    };
+    const add = () => {
+      const code = parseCode(node.querySelector('[data-friend]').value);
+      if (code.length !== 10) { msgEl.className = 'net-status err'; msgEl.textContent = 'Friend codes have 10 letters and numbers, like ABCDE-FGHJK.'; return; }
+      social.request(code);
+      msgEl.className = 'net-status'; msgEl.textContent = 'Sending…';
+    };
+    node.querySelector('[data-add]').onclick = add;
+    node.querySelector('[data-friend]').addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
+    node.querySelectorAll('[data-accept]').forEach(b => b.onclick = () => social.accept(b.dataset.accept));
+    node.querySelectorAll('[data-decline]').forEach(b => b.onclick = () => social.decline(b.dataset.decline));
+    node.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => social.cancel(b.dataset.cancel));
+    node.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => { if (confirm('Remove this friend?')) social.remove(b.dataset.remove); });
+    node.querySelectorAll('[data-invite]').forEach(b => b.onclick = () => social.invite(b.dataset.invite, this.net.code));
+    node.querySelector('[data-back]').onclick = () => { this.inFriends = false; if (this.net) this.showLobby(); else this.showMain(); };
+  }
+
+  /** Wires friend events: live screen updates, request and invite pop-ups. */
+  initSocial() {
+    social.start({ name: save.name ?? 'Racer', car: save.car });
+    const refresh = () => {
+      const typing = ['friend', 'name'].some(k => document.activeElement?.dataset?.[k] !== undefined);
+      if (this.inFriends && !typing) this.showFriends(this.root.querySelector('[data-msg]')?.textContent ?? '');
+      if (this.inLobby && this.net) this.refreshLobbyFriends?.();
+    };
+    social.on('change', refresh);
+    social.on('notice', t => { toast('FRIENDS', t); const m = this.root.querySelector('[data-msg]'); if (m) { m.className = 'net-status ok'; m.textContent = t; } });
+    social.on('error', t => { toast('FRIENDS', `⚠️ ${t}`); const m = this.root.querySelector('[data-msg]'); if (m) { m.className = 'net-status err'; m.textContent = t; } });
+    social.on('request', r => this.popup(`👋 <b>${esc(r.name)}</b> sent you a friend request`, [['Accept', () => social.accept(r.id)], ['Later', null]]));
+    social.on('invite', r => this.popup(`🏁 <b>${esc(r.name)}</b> invited you to race · room <b>${esc(r.room)}</b>`, [['Join', () => this.joinRoom(r.room)], ['Ignore', null]], 25));
+  }
+
+  /** A small pop-up card in the corner with action buttons; works on any screen. */
+  popup(html, actions, seconds = 15) {
+    const el = document.createElement('div');
+    el.className = 'popup';
+    el.innerHTML = `<div>${html}</div><div class="row">${actions.map(([t], i) => `<button class="chip ${i ? '' : 'on'}" data-i="${i}">${t}</button>`).join('')}</div>`;
+    document.body.appendChild(el);
+    const close = () => el.remove();
+    el.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { close(); actions[+b.dataset.i][1]?.(); });
+    setTimeout(close, seconds * 1000);
+    beep(880, 0.12, 'triangle', 0.15);
+  }
+
   showOnline(error = '') {
     this.toMenu();
     if (this.net) this.leaveNet();
@@ -361,6 +454,8 @@ export class UI {
       <div class="chips">${chips('scenario', ['', ...SCENARIOS.map(x => x.id)], v => v ? `${SCENARIOS.find(x => x.id === v).icon} ${SCENARIOS.find(x => x.id === v).name}` : '🎛️ Custom')}</div>
       ${st.scenario ? '' : `<div class="label">Track</div>
       <div class="chips">${chips('track', Object.keys(TRACKS), v => TRACKS[v].name)}</div>`}
+      <div class="label">Invite friends</div>
+      <div class="chips" data-lobbyfriends></div>
       <div class="label">Mode</div>
       <div class="chips">${chips('mode', ['race', 'knockout'], v => TYPE_LABEL[v])}</div>
       <div class="label">Format</div>
@@ -395,6 +490,18 @@ export class UI {
       node.querySelectorAll('[data-ping]').forEach(el => { const ms = net.rtt?.(el.dataset.ping); el.className = pingClass(ms); el.textContent = pingText(ms); });
     }, 1000);
     node.querySelector('[data-copy]').onclick = () => navigator.clipboard?.writeText(net.code);
+    // Online friends, one tap to invite them into this room.
+    this.refreshLobbyFriends = () => {
+      const box = node.querySelector('[data-lobbyfriends]');
+      if (!box || !box.isConnected) return;
+      const inRoom = new Set(net.players.map(p => p.name));
+      const on = social.state.friends?.filter(f => f.online) ?? [];
+      box.innerHTML = on.length ? on.map(f => `<button class="chip" data-inv="${f.id}" ${inRoom.has(f.name) ? 'disabled' : ''}>🟢 ${esc(f.name)}${inRoom.has(f.name) ? ' · here' : ' · Invite'}</button>`).join('')
+        : `<span class="desc small">No friends online. <a href="#" data-gofriends>Add friends</a> with your code ${prettyCode(social.code)}.</span>`;
+      box.querySelectorAll('[data-inv]').forEach(b => b.onclick = () => { social.invite(b.dataset.inv, net.code); b.textContent = '✓ Invited'; b.disabled = true; });
+      box.querySelector('[data-gofriends]')?.addEventListener('click', e => { e.preventDefault(); this.showFriends(); });
+    };
+    this.refreshLobbyFriends();
     node.querySelector('[data-leave]').onclick = () => { this.leaveNet(); this.showOnline(); };
     if (!host) return;
     node.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {

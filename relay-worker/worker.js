@@ -36,6 +36,10 @@ function originAllowed(origin, env) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname.startsWith('/me/')) {
+      if (!originAllowed(req.headers.get('Origin'), env)) return new Response('Origin not allowed', { status: 403 });
+      return socialFetch(req, env, url);
+    }
     const m = url.pathname.match(/^\/room\/([A-Za-z0-9]{5})$/);
     if (!m) return new Response('Velocity Rush relay is running.', { headers: { 'content-type': 'text/plain' } });
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
@@ -49,6 +53,10 @@ export default {
     return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(req);
   },
 };
+
+// The friends service lives at /me/<friend code>; see social.js.
+export { Player } from './social.js';
+import { socialFetch } from './social.js';
 
 export class Room {
   constructor(state) {

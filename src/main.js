@@ -8,6 +8,7 @@ const game = new Game(document.getElementById('game'));
 await preloadRealCar(game.renderer);
 game.menu.current = null;
 game.ui = new UI(game);
+game.ui.initSocial();
 game.ui.showMain();
 document.getElementById('loading').remove();
 

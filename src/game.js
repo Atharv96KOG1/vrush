@@ -164,7 +164,8 @@ export class Game {
     this.watchFps(raw);
     // Light smoothing of the frame delta: browser timestamps jitter by a millisecond or two,
     // which otherwise shows up as uneven motion. Big changes (hitches, tab switches) pass through.
-    this.dtSmooth = Math.abs(raw - (this.dtSmooth ?? raw)) > 0.02 ? raw : this.dtSmooth + (raw - this.dtSmooth) * 0.25;
+    const prev = Number.isFinite(this.dtSmooth) ? this.dtSmooth : raw;
+    this.dtSmooth = Math.abs(raw - prev) > 0.02 ? raw : prev + (raw - prev) * 0.25;
     const dt = this.dtSmooth;
     this.last = now;
     const s = this.session;
