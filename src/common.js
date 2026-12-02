@@ -17,7 +17,11 @@ export class ChaseCam {
   cycle() { this.mode = (this.mode + 1) % 3; this.ready = false; }
 
   update(dt) {
-    const c = this.car, cam = this.camera;
+    const car = this.car, cam = this.camera;
+    // Follow the interpolated pose the mesh is drawn at, not the raw physics pose,
+    // so the camera and the car move together without step judder.
+    car.renderPose?.();
+    const c = { pos: car.rpos ?? car.pos, yaw: car.ryaw ?? car.yaw, fwdSpeed: car.fwdSpeed, spec: car.spec, mesh: car.mesh, nos: car.nos, turbo: car.turbo, shockNitro: car.shockNitro };
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
     const sp = Math.min(1.3, Math.abs(c.fwdSpeed) / c.spec.maxSpeed);
     if (this.mode === 2) {

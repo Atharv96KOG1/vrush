@@ -21,9 +21,9 @@ const CLIENT_TIMEOUT = 8000;   // client: host silent this long = connection los
 const AWAY_GRACE = 20000;      // host: keep a dropped racer's car and slot this long for a rejoin
 
 import { onTick } from './ticker.js';
-import { CLOUD_RELAY } from './config.js';
+import { CLOUD_RELAYS } from './config.js';
 
-const cloudUrl = code => `${CLOUD_RELAY.replace(/\/$/, '')}/room/${code}`;
+const cloudUrl = (code, base = CLOUD_RELAYS[0]) => `${base.replace(/\/$/, '')}/room/${code}`;
 
 const loading = {};
 function loadScript(url, global) {
@@ -164,8 +164,9 @@ export class NetHost extends Emitter {
   /** Internet room: listens for direct (WebRTC) and cloud-relay joins under the same code. */
   static async create(me) {
     // The 443 relay works on nearly every network, so prefer it when it's set up.
-    if (CLOUD_RELAY) {
-      try { return await NetHost.createRelay(me, true); } catch { /* fall back to direct connections */ }
+    // Main relay first, then the backup, then direct connections.
+    for (const base of CLOUD_RELAYS) {
+      try { return await NetHost.createRelay(me, base); } catch { /* try the next relay */ }
     }
     let code = makeCode(), peer = null, cloud = null;
     try {
@@ -204,11 +205,12 @@ export class NetHost extends Emitter {
 
   get relayReady() { return this.peers.some(p => p instanceof CloudHostPeer); }
 
-  /** cloud: use the Cloudflare relay (rooms keyed by a code we pick); otherwise serve.py's LAN relay. */
+  /** cloud: a Cloudflare relay address (rooms keyed by a code we pick); false for serve.py's LAN relay. */
   static async createRelay(me, cloud = false) {
+    if (cloud === true) cloud = CLOUD_RELAYS[0];
     for (let tries = 0; tries < 3; tries++) {
       const pick = makeCode();
-      const ws = await openSocket(cloud ? cloudUrl(pick) : relayUrl(), cloud ? 'Online relay' : 'Local server');
+      const ws = await openSocket(cloud ? cloudUrl(pick, cloud) : relayUrl(), cloud ? 'Online relay' : 'Local server');
       const code = await new Promise((resolve, reject) => {
         ws.onmessage = e => {
           const m = JSON.parse(e.data);
@@ -221,6 +223,7 @@ export class NetHost extends Emitter {
       if (!code) { ws.close(); continue; }   // code already taken: try another
       const host = new NetHost(new RelayHostPeer(ws), code, me);
       host.transport = cloud ? 'relay' : 'lan';
+      host.relayIndex = cloud ? CLOUD_RELAYS.indexOf(cloud) : -1;
       return host;
     }
     throw new Error('Could not create a room on the online relay. Try again.');
@@ -381,11 +384,13 @@ export class NetClient extends Emitter {
   }
 
   static async joinAny(code, me, status) {
-    if (CLOUD_RELAY) {
+    // The room is on whichever relay its host reached: main first, then the backup.
+    for (const [i, base] of CLOUD_RELAYS.entries()) {
       try {
-        status('Connecting through the online relay…');
-        const c = await NetClient.joinRelay(code, me, cloudUrl(code));
+        status(i ? 'Trying the backup relay…' : 'Connecting through the online relay…');
+        const c = await NetClient.joinRelay(code, me, cloudUrl(code, base));
         c.transport = 'relay';
+        c.relayIndex = i;
         return c;
       } catch (e) {
         if (e.fatal) throw e;
@@ -573,6 +578,7 @@ export class NetClient extends Emitter {
     try { this.inner?.close?.(); } catch { /* old one already gone */ }
     this.inner = nc;
     this.transport = nc.transport;
+    this.relayIndex = nc.relayIndex;
     nc.receive = m => this.receive(m);
     nc.emit = (type, ...a) => { if (type === 'closed') this.lostConn(); else this.emit(type, ...a); };
     nc.conn.on('close', () => { if (this.inner === nc) this.lostConn(); });

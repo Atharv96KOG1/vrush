@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 import { buildCarMesh, WHEEL_R } from './carmesh.js';
-import { QUALITY } from './config.js';
+import { QUALITY, SIM } from './config.js';
 
 export { buildCarMesh };
 
@@ -52,6 +52,11 @@ export class Car {
 
     this.pos = new THREE.Vector3();
     this.yaw = 0;
+    // Pose at the previous physics step and the interpolated pose drawn this frame.
+    this.prevPos = new THREE.Vector3();
+    this.prevYaw = 0;
+    this.rpos = new THREE.Vector3();
+    this.ryaw = 0;
     this.vx = 0; this.vz = 0;
     this.fwdSpeed = 0; this.latSpeed = 0;
     this.steerVis = 0;
@@ -99,6 +104,7 @@ export class Car {
   place(x, z, yaw, y = 0) {
     this.pos.set(x, y, z);
     this.yaw = yaw;
+    this.snap();
     this.vx = this.vz = this.fwdSpeed = this.latSpeed = 0;
     this.steerVis = 0;
   }
@@ -187,10 +193,29 @@ export class Car {
     this.spin += (fwd * dt) / (this.spec.wheelR ?? WHEEL_R);
   }
 
+  /** Records the pose before a physics step (Game calls this once per step). */
+  snap() {
+    this.prevPos.copy(this.pos);
+    this.prevYaw = this.yaw;
+  }
+
+  /** Interpolated pose for drawing; teleports (respawn, rewind, blink) snap straight through. */
+  renderPose() {
+    const a = SIM.alpha, p = this.prevPos, q = this.pos;
+    const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z;
+    if (dx * dx + dy * dy + dz * dz > 64) { this.rpos.copy(q); this.ryaw = this.yaw; return this; }
+    this.rpos.set(p.x + dx * a, p.y + dy * a, p.z + dz * a);
+    let dyaw = this.yaw - this.prevYaw;
+    dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    this.ryaw = this.prevYaw + dyaw * a;
+    return this;
+  }
+
   syncMesh() {
     const m = this.mesh;
-    m.position.copy(this.pos);
-    m.rotation.set(this.pitch, this.yaw + this.visYaw, this.roll, 'YXZ');
+    this.renderPose();
+    m.position.copy(this.rpos);
+    m.rotation.set(this.pitch, this.ryaw + this.visYaw, this.roll, 'YXZ');
     const fire = this.nitroOn || this.turbo > 0 || this.padBoost > 0 || this.shockNitro > 0;
     for (const p of this.lods ?? [this.parts]) {
       if (this.lods && !p.group.visible) continue;

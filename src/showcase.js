@@ -115,7 +115,9 @@ export class ShowcaseSession {
 
   /** Places the camera for the current shot; u = seconds into the shot. */
   direct(u, dt) {
-    const c = this.star, cam = this.camera, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), rx = -fz, rz = fx;
+    // Frame the interpolated pose the car is drawn at (syncMesh ran this frame).
+    const star = this.star, c = { pos: star.rpos, yaw: star.ryaw, trackIndex: star.trackIndex };
+    const cam = this.camera, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), rx = -fz, rz = fx;
     const k = u / SHOT;
     let fov = 50;
     switch (this.kind) {

@@ -10,7 +10,7 @@ import { music } from './music.js';
 import { myMusic } from './mymusic.js';
 import { onTick } from './ticker.js';
 import { save, persist } from './save.js';
-import { QUALITY } from './config.js';
+import { QUALITY, SIM } from './config.js';
 
 // Physics runs on a fixed step so car handling is identical at any frame rate.
 const STEP = 1 / 120;
@@ -129,6 +129,11 @@ export class Game {
     r.shadowMap.type = level > 1 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     r.shadowMap.needsUpdate = true;
     this.bloomOn = level > 0;
+    // MSAA on the post-processing target: 4x on high, 2x on medium (half the bandwidth).
+    if (this.composer) for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+      const n = level > 1 ? 4 : 2;
+      if (rt.samples !== n) { rt.samples = n; rt.dispose(); }   // re-created at the new sample count on next use
+    }
     // Materials compiled for the old shadow setting need recompiling.
     this.session?.scene?.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
   }
@@ -155,19 +160,30 @@ export class Game {
   frame() {
     const now = performance.now();
     this.lastFrameAt = now;
-    const dt = Math.min(0.1, (now - this.last) / 1000);
-    this.watchFps(dt);
+    const raw = Math.min(0.1, (now - this.last) / 1000);
+    this.watchFps(raw);
+    // Light smoothing of the frame delta: browser timestamps jitter by a millisecond or two,
+    // which otherwise shows up as uneven motion. Big changes (hitches, tab switches) pass through.
+    this.dtSmooth = Math.abs(raw - (this.dtSmooth ?? raw)) > 0.02 ? raw : this.dtSmooth + (raw - this.dtSmooth) * 0.25;
+    const dt = this.dtSmooth;
     this.last = now;
     const s = this.session;
     if (!this.paused) {
-      this.acc += dt;
+      this.acc += raw;   // physics keeps exact wall-clock time; interpolation hides the jitter
       let n = 0;
-      while (this.acc >= STEP && n < MAX_STEPS) { s.update(STEP); this.acc -= STEP; n++; }
+      while (this.acc >= STEP && n < MAX_STEPS) { this.snapCars(s); s.update(STEP); this.acc -= STEP; n++; }
       if (n === MAX_STEPS) this.acc = 0;
+      SIM.alpha = Math.min(1, this.acc / STEP);
       s.frame(dt);
     }
     if (music.on) music.set(s === this.menu || this.paused || s.over ? 0.3 : 1, s.post?.speed ?? 0);
     this.render(s);
+  }
+
+  /** Remembers every car's pose before a physics step, for render interpolation. */
+  snapCars(s) {
+    for (const c of s.cars ?? s.allCars ?? []) c.snap?.();
+    for (const c of s.action?.cops ?? []) c.snap?.();
   }
 
   backgroundStep() {
@@ -177,7 +193,7 @@ export class Game {
     if (this.paused) return;
     this.acc += dt;
     let n = 0;
-    while (this.acc >= STEP && n < 40) { s.update(STEP); this.acc -= STEP; n++; }
+    while (this.acc >= STEP && n < 40) { this.snapCars(s); s.update(STEP); this.acc -= STEP; n++; }
     if (n === 40) this.acc = 0;
     s.backgroundFrame?.(dt);
   }

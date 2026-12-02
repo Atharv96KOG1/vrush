@@ -937,7 +937,7 @@ export class RaceSession {
       const held = this.state === 'race' && readControls(0, this.humans.length === 1).rewind;
       const was = this.rewind.active;
       if (this.rewind.step(held, dt)) {
-        for (const car of this.cars) car.syncMesh();
+        for (const car of this.cars) { car.snap(); car.syncMesh(); }
         if (!was) { this.hud.msg(`◀◀ REWIND · ${this.rewind.left} LEFT`, 1.5, null, '#a0c4ff'); beep(300, 0.3, 'sine', 0.2); }
       } else if (held && !was && this.rewind.left === 0) this.hud.msg('NO REWINDS LEFT', 1);
       this.post = { ...this.post, rewind: this.rewind.active };

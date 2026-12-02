@@ -351,6 +351,7 @@ When joining, the game tries the local relay first and then the internet. The ho
 - **Lobby toggles.** The host can turn mystery boxes and police on or off.
 - **Slow motion** is local-only, so it's turned off online.
 - **Powers as events.** When a power fires, every browser plays the effect and applies it to the cars it owns.
+- **Backup relay.** A second relay (`vrush-relay-backup`) runs the same code. If the main relay is down or unreachable, rooms are hosted on the backup and joiners find them there automatically; the lobby shows `SECURE RELAY (BACKUP)`.
 - **Relay fan-out.** On the cloud relay, race state goes straight from each player to every other player instead of waiting for the host to re-send it.
 - **Fast channel.** Direct (WebRTC) players send race state over a second, unordered data channel, so one lost packet never holds up newer ones.
 - **Ping, jitter and packet loss.** Ping is measured every second and shown in the lobby (green, amber, red) and on the race HUD with signal bars and FPS. State packets carry sequence numbers, so each player's packet loss is measured too. Press `F3` in an online race for the network panel: connection type, everyone's ping, jitter and loss, your FPS and the update rate.

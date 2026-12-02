@@ -164,12 +164,19 @@ export function makeLights(scene, th) {
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
   const off = new THREE.Vector3(90, 160, 50);
+  // Shadow-camera axes. Following the car in whole shadow-map texels stops the shadow
+  // edges crawling and shimmering as the light moves every frame.
+  const basis = new THREE.Matrix4().lookAt(off, new THREE.Vector3(), new THREE.Vector3(0, 1, 0));
+  const ax = new THREE.Vector3().setFromMatrixColumn(basis, 0), ay = new THREE.Vector3().setFromMatrixColumn(basis, 1);
+  const texel = (2 * ext) / sun.shadow.mapSize.x, snapped = new THREE.Vector3();
   return {
     sun,
     hemi,
     follow(p) {
-      sun.position.copy(p).add(off);
-      sun.target.position.copy(p);
+      const u = p.dot(ax), v = p.dot(ay);
+      snapped.copy(p).addScaledVector(ax, Math.round(u / texel) * texel - u).addScaledVector(ay, Math.round(v / texel) * texel - v);
+      sun.position.copy(snapped).add(off);
+      sun.target.position.copy(snapped);
     },
   };
 }

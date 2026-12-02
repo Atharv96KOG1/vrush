@@ -350,7 +350,7 @@ export class UI {
     const tooMany = f => TEAM_SIZE[f] && players.length > TEAM_SIZE[f] * 2;
     const node = this.mount(`<div class="screen full">${this.credits()}
       <div class="h2">LOBBY</div>
-      <div class="room-code">ROOM <b>${net.code}</b> <button class="chip" data-copy>Copy</button> <span class="tag">${{ lan: 'LOCAL NETWORK · ' + esc(location.host), relay: 'INTERNET · SECURE RELAY', cloud: 'INTERNET · CLOUD RELAY', p2p: net.role === 'host' ? (net.relayReady ? 'INTERNET · DIRECT + RELAY' : 'INTERNET · DIRECT') : 'INTERNET · DIRECT' }[net.transport]}</span></div>
+      <div class="room-code">ROOM <b>${net.code}</b> <button class="chip" data-copy>Copy</button> <span class="tag">${{ lan: 'LOCAL NETWORK · ' + esc(location.host), relay: net.relayIndex > 0 ? 'INTERNET · SECURE RELAY (BACKUP)' : 'INTERNET · SECURE RELAY', cloud: 'INTERNET · CLOUD RELAY', p2p: net.role === 'host' ? (net.relayReady ? 'INTERNET · DIRECT + RELAY' : 'INTERNET · DIRECT') : 'INTERNET · DIRECT' }[net.transport]}</span></div>
       <div class="desc">${host ? 'Share this code with friends. Start when everyone is in.' : 'Waiting for the host to start the race…'}</div>
       <div class="label">Players ${players.length}/${MAX_PLAYERS}</div>
       <div class="players">${players.map(p => `<div class="player ${p.id === net.localId ? 'me' : ''}">
