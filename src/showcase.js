@@ -7,6 +7,7 @@ import { makeEnvMap, makeSky, makeLights, buildCircuitScenery, groundMesh } from
 import { collideCars, Smoke } from './common.js';
 import { weatherTheme, fogRange } from './weather.js';
 import { CarFX } from './damage.js';
+import { seasonTheme, roadsideGrass } from './graphics.js';
 
 // Live "gameplay trailer" behind the main menu: AI supercars race the Sunset Coast
 // while a director cuts between cinematic cameras (drone, trackside, orbit, wheel
@@ -17,11 +18,12 @@ const COLORS = [0xe63946, 0x2ec4b6, 0xffd166, 0x7b5cff, 0xf1f1f1, 0xff7a00];
 const BODIES = ['sport', 'hyper', 'gt', 'racer', 'drift', 'sport'];
 
 export class ShowcaseSession {
-  constructor(game, trackId = 'coast', weather = 'sunset') {
+  constructor(game, trackId = 'coast', weather = 'sunset', season = ['summer', 'autumn', 'spring', 'summer'][Math.floor(Math.random() * 4)]) {
     this.game = game;
     this.persistent = true;
     this.pausable = false;
-    const def = TRACKS[trackId], th = weatherTheme(THEMES[def.theme], weather);
+    const def = TRACKS[trackId], th = seasonTheme(weatherTheme(THEMES[def.theme], weather), season);
+    this.season = season;
     const scene = this.scene = new THREE.Scene();
     scene.fog = new THREE.Fog(th.fog, ...fogRange(weather, th.night));
     const sky = makeSky(th.skyTop, th.skyBottom, th.night);
@@ -40,6 +42,8 @@ export class ShowcaseSession {
     scene.add(track.buildMesh({ walls: true, wallGap: 3.5, night: th.night }));
     this.scenery = buildCircuitScenery(track, th);
     scene.add(this.scenery);
+    this.grass = roadsideGrass(track, season, 0.6);
+    if (this.grass) scene.add(this.grass);
     this.smoke = new Smoke(scene);
     this.carfx = new CarFX(scene);
 
@@ -90,6 +94,7 @@ export class ShowcaseSession {
   frame(dt) {
     this.t += dt;
     this.scenery.userData.update?.(performance.now() / 1000);
+    this.grass?.userData.update(performance.now() / 1000);
     for (const c of this.cars) { c.syncMesh(); this.smoke.fromCar(c); }
     this.smoke.update(dt);
     this.carfx.update(dt, this.cars);

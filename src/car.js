@@ -5,6 +5,19 @@ import { QUALITY } from './config.js';
 
 export { buildCarMesh };
 
+let CG = null, CM = null;
+const contactGeo = () => (CG ??= new THREE.PlaneGeometry(2.6, 5.4));
+function contactMat() {
+  if (CM) return CM;
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 64, 4, 32, 64, 62);
+  gr.addColorStop(0, 'rgba(0,0,0,.62)'); gr.addColorStop(0.55, 'rgba(0,0,0,.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.setTransform(1, 0, 0, 2, 0, -64); g.fillStyle = gr; g.fillRect(0, 0, 64, 128);
+  CM = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  return CM;
+}
+
 /**
  * Arcade car model: velocity is split into forward/lateral components in the
  * car's frame; grip bleeds lateral speed, the handbrake lowers grip to drift.
@@ -19,9 +32,15 @@ export class Car {
     this.player = player;
     this.color = color;
     // AI and traffic cars use the lighter version of the realistic model (no cabin or engine).
-    const built = buildCarMesh(color, body, { lite: !human });
+    const built = buildCarMesh(color, body, { lite: !human || QUALITY.level === 0 });
     this.mesh = built.group;
     this.parts = built;
+    // Soft contact shadow: grounds the car on any graphics setting at almost no cost.
+    const blob = new THREE.Mesh(contactGeo(), contactMat());
+    blob.rotation.x = -Math.PI / 2;
+    blob.position.y = 0.03;
+    blob.renderOrder = 1;
+    built.group.add(blob);
     // Level of detail: rivals far from every camera swap to the light procedural body.
     if (built.real && !human && lod) {
       const far = buildCarMesh(color, body, { procedural: true });

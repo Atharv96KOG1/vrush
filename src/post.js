@@ -30,6 +30,10 @@ export const SpeedShader = {
       col.b = mix(col.b, texture2D(tDiffuse, vUv - d * ca * 2.0).b, 0.85);
 
       float l = dot(col, vec3(0.299, 0.587, 0.114));
+      // Colour grade: a touch more saturation, cool shadows and warm highlights.
+      col = max(mix(vec3(l), col, 1.14), 0.0);
+      col *= mix(vec3(0.95, 0.99, 1.07), vec3(1.05, 1.0, 0.94), smoothstep(0.02, 0.9, l));
+      l = dot(col, vec3(0.299, 0.587, 0.114));
       if (look == 1) col = vec3(pow(l, 1.15)) * vec3(1.04, 1.0, 0.96);
       else if (look == 2) col = max(mix(vec3(l), col, 1.5), 0.0);
       else if (look == 3) col = vec3(col.r * 1.08 + 0.04, col.g * 0.96 + 0.02, col.b * 0.78) * (0.94 + 0.06 * sin(vUv.y * 900.0));

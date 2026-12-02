@@ -19,6 +19,7 @@ import { ShowcaseSession } from './showcase.js';
 import { initAudio, beep } from './audio.js';
 import { music, STATIONS } from './music.js';
 import { myMusic } from './mymusic.js';
+import { SEASONS } from './graphics.js';
 import { PhotoMode } from './photo.js';
 import { toast } from './achieve.js';
 import { POWERS, powerById } from './powers.js';
@@ -88,7 +89,7 @@ export class UI {
       this.game.setSession(this.game.showcase);
     } catch (e) { console.warn('Showcase unavailable', e); }
     const chapter = Math.min(save.story + 1, STORY.length);
-    this.mount(`<div class="screen main">${this.credits()}<div class="live-tag">● LIVE · SUNSET COAST</div>
+    this.mount(`<div class="screen main">${this.credits()}<div class="live-tag">● LIVE · SUNSET COAST · ${(SEASONS[this.game.showcase?.season] ?? SEASONS.summer).label.toUpperCase()}</div>
       <div class="title">VELOCITY<br>RUSH</div>
       <div class="subtitle">Street · Circuit · Open World</div>
       <div class="whatsnew">NEW · ☄️ Meteor Storm · 🍄 Mega Car · ⚡ Lightning · 🎁 Weapons · 🤸 Flips (F) · 🚨 Police</div>
@@ -116,7 +117,7 @@ export class UI {
 
   showSetup(humans) {
     this.toMenu();
-    const st = this.setupState ??= { track: 'harbor', format: '1v1', laps: 3, diff: 'normal', coop: false, mode: 'race', p2car: save.owned[0], powers: 'on', p2power: save.powers[0], weather: 'clear', police: 'off', items: 'on', chaos: 'off' };
+    const st = this.setupState ??= { track: 'harbor', format: '1v1', laps: 3, diff: 'normal', coop: false, mode: 'race', p2car: save.owned[0], powers: 'on', p2power: save.powers[0], weather: 'clear', season: 'summer', police: 'off', items: 'on', chaos: 'off' };
     if (!save.owned.includes(st.p2car)) st.p2car = save.owned[0];
     if (!save.powers.includes(st.p2power)) st.p2power = save.powers[0];
     if (humans === 1 || st.format === '1v1') st.coop = false;
@@ -147,6 +148,8 @@ export class UI {
         <div class="chips">${save.owned.map(id => `<button class="chip ${st.p2car === id ? 'on' : ''}" data-k="p2car" data-v="${id}"><span class="swatch" style="background:#${carById(id).color.toString(16).padStart(6, '0')}"></span>${carById(id).name}</button>`).join('')}</div>` : ''}
       <div class="label">Weather</div>
       <div class="chips">${chips('weather', Object.keys(WEATHER), v => `${WEATHER[v].icon} ${WEATHER[v].label}`)}</div>
+      ${st.scenario ? '' : `<div class="label">Season</div>
+      <div class="chips">${chips('season', Object.keys(SEASONS), v => `${SEASONS[v].icon} ${SEASONS[v].label}`)}</div>`}
       <div class="label">Super Powers</div>
       <div class="chips">${chips('powers', ['on', 'off'], v => v === 'on' ? `ON · ${powerById(save.power).icon} ${powerById(save.power).name}` : 'OFF')}</div>
       <div class="label">Mystery Boxes & Weapons</div>
@@ -183,7 +186,7 @@ export class UI {
         title: sc ? sc.name : humans === 2 ? 'Local Multiplayer' : 'Quick Race',
         type: st.mode, track: sc?.track ?? st.track, format: sc && humans === 1 ? 'ffa' : st.format, scenario: sc?.id, classCar: sc?.car,
         laps: st.mode === 'knockout' ? 6 : sc?.laps ?? st.laps,
-        difficulty: DIFFICULTY[st.diff], humans: players, coop: st.coop, powers: st.powers === 'on', weather: sc?.weather ?? st.weather, police: sc?.police || st.police === 'on', items: (st.items ?? 'on') === 'on', chaos: st.chaos === 'on',
+        difficulty: DIFFICULTY[st.diff], humans: players, coop: st.coop, powers: st.powers === 'on', weather: sc?.weather ?? st.weather, season: sc?.season ?? st.season ?? 'summer', police: sc?.police || st.police === 'on', items: (st.items ?? 'on') === 'on', chaos: st.chaos === 'on',
       });
     };
   }
@@ -302,7 +305,7 @@ export class UI {
     if (this.net) this.leaveNet();
     this.net = net;
     if (net.role === 'host') {
-      net.setSettings(this.netSettings ??= { track: 'harbor', mode: 'race', format: 'ffa', laps: 3, diff: 'normal', powers: true, fill: true, weather: 'clear', items: true, police: false, chaos: false, sim: false, realism: 'standard', scenario: '' });
+      net.setSettings(this.netSettings ??= { track: 'harbor', mode: 'race', format: 'ffa', laps: 3, diff: 'normal', powers: true, fill: true, weather: 'clear', items: true, police: false, chaos: false, sim: false, realism: 'standard', scenario: '', season: 'summer' });
     }
     this.netOff = [
       net.on('lobby', () => { if (this.inLobby) this.showLobby(); }),
@@ -371,6 +374,7 @@ export class UI {
       <div class="desc small">Everyone drives the same sim car. Each player's own driving aids (set in Sim Racing) apply.</div>` : ''}
       <div class="label">Weather</div>
       <div class="chips">${chips('weather', Object.keys(WEATHER), v => `${WEATHER[v].icon} ${WEATHER[v].label}`)}</div>
+      ${st.scenario ? '' : `<div class="label">Season</div><div class="chips">${chips('season', Object.keys(SEASONS), v => `${SEASONS[v].icon} ${SEASONS[v].label}`)}</div>`}
       ${st.sim ? '' : `<div class="label">Super Powers</div>
       <div class="chips">${chips('powers', [true, false], v => v ? 'ON' : 'OFF')}</div>
       <div class="label">Mystery Boxes & Weapons</div>
@@ -450,7 +454,7 @@ export class UI {
     const sc = SCENARIOS.find(x => x.id === st.scenario);
     this.startRace({
       title: sc ? `Online · ${sc.name}` : 'Online Race', type: st.mode, track: sc?.track ?? st.track, format: st.format, scenario: sc?.id, classCar: sc?.car,
-      laps: st.mode === 'knockout' ? 6 : sc?.laps ?? st.laps, difficulty: DIFFICULTY[st.diff], powers: !st.sim && st.powers, weather: sc?.weather ?? st.weather ?? 'clear',
+      laps: st.mode === 'knockout' ? 6 : sc?.laps ?? st.laps, difficulty: DIFFICULTY[st.diff], powers: !st.sim && st.powers, weather: sc?.weather ?? st.weather ?? 'clear', season: sc?.season ?? st.season ?? 'summer',
       items: !st.sim && (st.items ?? true), police: !st.sim && (!!st.police || !!sc?.police), chaos: !st.sim && !!st.chaos,
       sim: !!st.sim, realism: st.realism ?? 'standard',
       assists: st.sim ? { abs: save.sim?.abs ?? true, tc: save.sim?.tc ?? true, autoGear: save.sim?.autoGear ?? true, steer: save.sim?.steer ?? true } : undefined,

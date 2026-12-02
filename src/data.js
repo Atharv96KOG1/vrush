@@ -123,8 +123,8 @@ export const SCENARIOS = [
   { id: 'storm', radio: 'dnb', name: 'Storm Chaser', tag: 'Clear skies at the start. Not for long.', icon: '⛈️', track: 'harbor', weather: 'clear', laps: 3, events: [{ lap: 2, weather: 'rain', msg: '⛈️ STORM ROLLING IN · GRIP DOWN' }] },
   { id: 'monster', radio: 'phonk', name: 'Monster Mayhem', tag: 'Six monster trucks. One canyon. No brakes needed.', icon: '🛻', track: 'canyon', weather: 'clear', laps: 2, car: 'monster' },
   { id: 'heist', radio: 'trap', name: 'Neon Heist', tag: 'Outrun the police through the city at night', icon: '🚨', track: 'neon', weather: 'clear', laps: 3, police: true },
-  { id: 'alpine', radio: 'dnb', name: 'Alpine Rush', tag: 'Ice, snow and very little grip', icon: '🏔️', track: 'glacier', weather: 'fog', laps: 2, events: [{ lap: 2, weather: 'clear', msg: '☀️ FOG LIFTING' }] },
-  { id: 'sunsetgp', radio: 'synth', name: 'Golden Hour GP', tag: 'Daylight fades to sunset over the forest', icon: '🌲', track: 'harbor', weather: 'clear', laps: 3, jets: true, events: [{ lap: 2, weather: 'sunset', msg: '🌇 GOLDEN HOUR' }] },
+  { id: 'alpine', radio: 'dnb', season: 'winter', name: 'Alpine Rush', tag: 'Ice, snow and very little grip', icon: '🏔️', track: 'glacier', weather: 'fog', laps: 2, events: [{ lap: 2, weather: 'clear', msg: '☀️ FOG LIFTING' }] },
+  { id: 'sunsetgp', radio: 'synth', season: 'autumn', name: 'Golden Hour GP', tag: 'Autumn colours and a sunset over the forest', icon: '🌲', track: 'harbor', weather: 'clear', laps: 3, jets: true, events: [{ lap: 2, weather: 'sunset', msg: '🌇 GOLDEN HOUR' }] },
 ];
 
 export const WEATHER = {

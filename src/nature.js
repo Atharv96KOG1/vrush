@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { rng, instanced } from './env.js';
+import { leafColor, pineColor } from './graphics.js';
 
 // Natural scenery: ocean, shoreline, beach, palms, forests, hills and snow-capped mountains.
 // Everything is generated, instanced where repeated, and animated through userData.update(t).
@@ -146,10 +147,10 @@ function mergeSimple(geos) {
 }
 
 /** Pine forest: three stacked, jittered cones per tree read as a real conifer at speed. */
-export function addPines(group, spots) {
+export function addPines(group, spots, season = 'summer') {
   const tiers = [];
   for (let k = 0; k < 3; k++) {
-    const c = new THREE.ConeGeometry(2.6 - k * 0.65, 3.6 - k * 0.5, 9, 2);
+    const c = new THREE.ConeGeometry(2.6 - k * 0.65, 3.6 - k * 0.5, 7, 1);
     c.translate(0, 3 + k * 2.1, 0);
     const p = c.attributes.position, r = rng(k + 3);
     for (let i = 0; i < p.count; i++) if (p.getY(i) < 3 + k * 2.1) { p.setX(i, p.getX(i) * (0.9 + r() * 0.25)); p.setZ(i, p.getZ(i) * (0.9 + r() * 0.25)); }
@@ -157,23 +158,25 @@ export function addPines(group, spots) {
   }
   const leaves = mergeNonIndexed(tiers);
   const trunk = new THREE.CylinderGeometry(0.22, 0.38, 2.4, 6).translate(0, 1.2, 0);
-  const colors = spots.map(() => new THREE.Color().setHSL(0.3 + Math.random() * 0.05, 0.45, 0.16 + Math.random() * 0.08));
+  const cr = rng(spots.length + 3);
+  const colors = spots.map(() => pineColor(season, cr));
   group.add(instanced(trunk, new THREE.MeshStandardMaterial({ color: 0x4a3220, roughness: 1 }), spots));
   group.add(instanced(leaves, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true }), spots, colors));
 }
 
 /** Broadleaf trees: a lumpy cluster of spheres on a trunk. */
-export function addBroadleaf(group, spots) {
+export function addBroadleaf(group, spots, season = 'summer') {
   const blobs = [];
   const r = rng(21);
-  for (let k = 0; k < 5; k++) {
-    const b = new THREE.IcosahedronGeometry(1.6 + r() * 0.8, 1);
+  for (let k = 0; k < 4; k++) {
+    const b = new THREE.IcosahedronGeometry(1.7 + r() * 0.8, 0);
     b.translate((r() - 0.5) * 2.2, 4.8 + r() * 1.6, (r() - 0.5) * 2.2);
     blobs.push(b.toNonIndexed());
   }
   const crown = mergeNonIndexed(blobs);
   const trunk = new THREE.CylinderGeometry(0.28, 0.42, 4.4, 6).translate(0, 2.2, 0);
-  const colors = spots.map(() => new THREE.Color().setHSL(0.22 + Math.random() * 0.1, 0.5, 0.22 + Math.random() * 0.1));
+  const cr = rng(spots.length + 7);
+  const colors = spots.map(() => leafColor(season, cr));
   group.add(instanced(trunk, new THREE.MeshStandardMaterial({ color: 0x5b4030, roughness: 1 }), spots));
   group.add(instanced(crown, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true }), spots, colors));
 }
@@ -188,40 +191,72 @@ function mergeNonIndexed(geos) {
 }
 
 /**
- * Mountain range with forested slopes, bare rock above and snow caps, coloured per
- * vertex by height. side: angle range (radians) the range covers, so the sea side stays open.
+ * Mountain range as one continuous ridged terrain ring around the circuit (radius
+ * from..to in angle), shaded smoothly: forest on the lower slopes, bare rock on steep
+ * faces and higher up, snow on the peaks. Distant slopes fade toward the haze colour.
  */
-export function makeRange({ radius = 1300, count = 26, from = 0, to = Math.PI * 2, seed = 11, snow = true } = {}) {
-  const geo = new THREE.ConeGeometry(1, 1, 18, 8).translate(0, 0.5, 0);
-  const pos = geo.attributes.position, r = rng(seed), seen = new Map();
-  for (let i = 0; i < pos.count; i++) {
-    const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
-    if (!seen.has(key)) seen.set(key, [(r() - 0.5) * 0.3, (r() - 0.5) * 0.1, (r() - 0.5) * 0.3]);
-    const [jx, jy, jz] = seen.get(key), y = pos.getY(i);
-    if (y <= 0.001 || y >= 0.999) continue;
-    pos.setXYZ(i, pos.getX(i) + jx * (1 - y * 0.5), y + jy * (1 - y), pos.getZ(i) + jz * (1 - y * 0.5));
+export function makeRange({ radius = 1300, from = 0, to = Math.PI * 2, seed = 11, snow = true, haze = 0xc9d6e3, snowLine = 0.6 } = {}) {
+  const inner = radius - 250, outer = radius + 1300, A = 200, R = 46;
+  const r = rng(seed), ph = Array.from({ length: 8 }, () => r() * 100);
+  const full = to - from >= Math.PI * 2 - 1e-3;
+  // Ridged multi-octave noise from 2-D value noise.
+  const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7 + ph[0]) * 43758.5453; return s - Math.floor(s); };
+  const vnoise = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+  const ridged = (x, y) => {
+    let s = 0, amp = 0.55, f = 1, w = 1;
+    for (let o = 0; o < 5; o++) {
+      let n = 1 - Math.abs(vnoise(x * f, y * f) * 2 - 1);
+      n *= n * w;
+      w = Math.min(1, n * 2);
+      s += n * amp; amp *= 0.5; f *= 2.05;
+    }
+    return s;
+  };
+  const pos = [], col = [], idx = [];
+  const heights = [];
+  for (let i = 0; i <= A; i++) {
+    const a = from + (i / A) * (to - from);
+    // Taper the ends of a partial range down into the ground.
+    const end = full ? 1 : Math.min(1, Math.min(i, A - i) / (A * 0.08));
+    for (let j = 0; j <= R; j++) {
+      const k = j / R, d = inner + (outer - inner) * k;
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      // Foothills near the circuit, high ridges further out, falling away at the far edge.
+      const env = Math.sin(Math.min(1, k * 1.15) * Math.PI * 0.5) ** 1.6 * (1 - Math.max(0, k - 0.85) / 0.15 * 0.6);
+      const h = (40 + ridged(x * 0.0016, z * 0.0016) * 720) * env * end - 25;
+      pos.push(x, h, z);
+      heights.push(h);
+    }
   }
-  const g2 = geo.toNonIndexed();
-  const p2 = g2.attributes.position, col = [];
-  const forest = new THREE.Color(0x2f5a2e), rock = new THREE.Color(0x6b6b70), snowC = new THREE.Color(0xf4f7fb);
-  for (let i = 0; i < p2.count; i++) {
-    const y = p2.getY(i), c = new THREE.Color();
-    if (y < 0.35) c.copy(forest).lerp(rock, y / 0.35 * 0.4);
-    else if (y < 0.68 || !snow) c.copy(rock).lerp(forest, Math.max(0, 0.5 - y) * 0.6);
-    else c.copy(snowC);
+  for (let i = 0; i < A; i++) for (let j = 0; j < R; j++) {
+    const a = i * (R + 1) + j, b = a + R + 1;
+    idx.push(a, a + 1, b, b, a + 1, b + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const nrm = g.attributes.normal, maxH = Math.max(...heights);
+  const forest = new THREE.Color(0x2c4a26), grass = new THREE.Color(0x4f7337), rock = new THREE.Color(0x76736e), snowC = new THREE.Color(0xf2f5f9), hz = new THREE.Color(haze);
+  const c = new THREE.Color();
+  for (let v = 0; v < heights.length; v++) {
+    const hn = Math.max(0, heights[v]) / maxH, slope = 1 - nrm.getY(v), k = (v % (R + 1)) / R;
+    c.copy(grass).lerp(forest, Math.min(1, hn * 4));
+    // Rock only high up or on genuinely steep faces; the lower slopes stay forested.
+    c.lerp(rock, Math.min(0.9, Math.max(0, (hn - 0.38) * 2) + Math.max(0, slope - 0.25) * 1.2));
+    if (snow && hn > snowLine - slope * 0.25) c.lerp(snowC, Math.min(1, (hn - snowLine + slope * 0.25) * 6) * (1 - Math.min(1, slope * 1.6)));
+    // Aerial perspective: further slopes take on the colour of the haze.
+    c.lerp(hz, 0.06 + k * 0.3);
     col.push(c.r, c.g, c.b);
   }
-  g2.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g2.computeVertexNormals();
-  const spots = [];
-  for (let i = 0; i < count; i++) {
-    const a = from + ((i + r() * 0.6) / count) * (to - from), d = radius + r() * 500;
-    const h = 260 + r() * 360;
-    spots.push({ x: Math.cos(a) * d, y: -15, z: Math.sin(a) * d, ry: r() * 6.28, sx: 380 + r() * 320, sy: h, sz: 380 + r() * 320 });
-  }
-  // Far beyond the fog range; drawn without fog (like the sky) so the snow caps stay crisp.
-  const m = instanced(g2, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true, fog: false }), spots);
-  m.castShadow = m.receiveShadow = false;
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, fog: false }));
+  m.castShadow = false;
+  m.receiveShadow = false;
   return m;
 }
 

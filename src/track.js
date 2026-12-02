@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { canvasTex, noiseFill } from './env.js';
+import { asphalt } from './graphics.js';
 
 let roadTex, kerbTex, wallTex, checkerTex, gravelTex;
 
@@ -140,7 +141,11 @@ export class Track {
       }
     }
     const road = new THREE.Mesh(this.ribbon(-W, W, L, L, 24),
-      new THREE.MeshStandardMaterial({ map: roadTex, roughness: wet ? 0.28 : 0.85, metalness: wet ? 0.35 : 0, color: wet ? 0x9aa0aa : 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      new THREE.MeshStandardMaterial({
+        map: asphalt().map, normalMap: asphalt().normalMap, normalScale: new THREE.Vector2(wet ? 0.3 : 0.7, wet ? 0.3 : 0.7),
+        roughness: wet ? 0.22 : 0.9, metalness: wet ? 0.35 : 0, color: wet ? 0x8d939c : 0xffffff, envMapIntensity: wet ? 1.6 : 0.6,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      }));
     road.receiveShadow = true;
     group.add(road);
 

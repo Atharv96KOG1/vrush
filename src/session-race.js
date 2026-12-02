@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { TRACKS, THEMES, CARS, AI_NAMES, carById, PAYOUT, tuneSpec, SCENARIOS } from './data.js';
 import { RaceIntro } from './intro.js';
 import { CarFX } from './damage.js';
+import { seasonTheme, roadsideGrass } from './graphics.js';
+import { QUALITY } from './config.js';
 import { music } from './music.js';
 import { Track } from './track.js';
 import { Car } from './car.js';
@@ -55,7 +57,7 @@ export class RaceSession {
     this.over = false;
     const def = TRACKS[cfg.track];
     const weather = this.weather = cfg.weather ?? 'clear';
-    const th = weatherTheme(THEMES[def.theme], weather);
+    const th = seasonTheme(weatherTheme(THEMES[def.theme], weather), cfg.season ?? 'summer');
     this.theme = th;
     this.solo = cfg.type === 'timeTrial' || cfg.type === 'drift';
     this.net = cfg.net ?? null;
@@ -103,7 +105,9 @@ export class RaceSession {
     this.carfx = new CarFX(scene);
     this.carfx.onFire = (x, y, z) => this.fx.sparks.emit(x, y, z, 6, 0xff6b1a, 4, 2);
     if (weather === 'rain') this.rain = new Rain(scene, this.lights.hemi);
-    else if (th.scenery === 'snow') this.rain = new Rain(scene, this.lights.hemi, 2200, { snow: true });
+    else if (th.scenery === 'snow' || th.winter) this.rain = new Rain(scene, this.lights.hemi, 2200, { snow: true });
+    // Wind-blown grass along the circuit (fewer tufts on lower graphics settings).
+    if (['forest', 'coast'].includes(th.scenery) && QUALITY.level > 0) { this.grass = roadsideGrass(track, th.season, QUALITY.level === 2 ? 1 : 0.5); if (this.grass) scene.add(this.grass); }
     this.fx = { sparks: new Sparks(scene), rings: new Rings(scene) };
     this.powers = cfg.powers ? new PowerSystem(scene, {
       fx: this.fx,
@@ -122,6 +126,7 @@ export class RaceSession {
     this.setupCars();
 
     if (weather === 'rain') for (const c of this.cars) c.gripMul = 0.82;
+    else if (th.winter) for (const c of this.cars) c.gripMul = 0.86;
     else if (th.scenery === 'snow') for (const c of this.cars) c.gripMul = 0.86;
 
     // Ghost of the best run in solo events.
@@ -862,7 +867,7 @@ export class RaceSession {
 
   /** Changes the weather mid-race: sky, fog, light, rain and grip. */
   setWeather(kind) {
-    const def = TRACKS[this.cfg.track], th = weatherTheme(THEMES[def.theme], kind);
+    const def = TRACKS[this.cfg.track], th = seasonTheme(weatherTheme(THEMES[def.theme], kind), this.cfg.season ?? 'summer');
     this.weather = kind;
     this.theme = th;
     const scene = this.scene;
@@ -882,11 +887,12 @@ export class RaceSession {
     if (kind === 'rain' && !this.rain) this.rain = new Rain(scene, L.hemi);
     if (kind !== 'rain' && this.rain && !this.rain.snow) { scene.remove(this.rain.lines); this.rain = null; }
     if (this.rain) this.rain.baseI = L.hemi.intensity;
-    for (const c of this.cars) c.gripMul = kind === 'rain' ? 0.82 : th.scenery === 'snow' ? 0.86 : 1;
+    for (const c of this.cars) c.gripMul = kind === 'rain' ? 0.82 : th.scenery === 'snow' || th.winter ? 0.86 : 1;
   }
 
   frame(dt) {
     this.scenery.userData.update?.(performance.now() / 1000);
+    this.grass?.userData.update(performance.now() / 1000);
     this.carfx.update(dt, this.cars);
     this.rivalAudio(dt);
     this.fpsAvg = (this.fpsAvg ?? 60) + (1 / Math.max(dt, 1e-3) - (this.fpsAvg ?? 60)) * 0.05;
@@ -914,8 +920,10 @@ export class RaceSession {
     for (const car of this.cars) {
       if (car.wreck > 0) car.trail.mat.uniforms.strength.value *= 0.85;
       if (car.eliminated || car.wreck > 0) continue;
-      const fast = car.nitroOn || car.turbo > 0 ? 1 : Math.max(0, (car.fwdSpeed - 30) / 30);
-      car.trail.update(car, Math.min(1, fast * (this.theme.night ? 1 : 0.6)));
+      // Light trails: tail-light streaks at night, and boost streaks by day.
+      const boost = car.nitroOn || car.turbo > 0 || car.shockNitro > 0;
+      const fast = boost ? 1 : this.theme.night ? Math.max(0, (car.fwdSpeed - 30) / 30) : 0;
+      car.trail.update(car, Math.min(1, fast * (this.theme.night ? 1 : 0.5)));
     }
     this.hud.tick(dt);
     if (this.net && this.state !== 'done') this.sendState(dt);

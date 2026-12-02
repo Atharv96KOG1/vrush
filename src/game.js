@@ -29,8 +29,9 @@ export class Game {
     r.setSize(innerWidth, innerHeight);
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.05;
+    // AgX: a filmic curve that keeps colour in bright skies and headlights instead of clipping.
+    r.toneMapping = THREE.AgXToneMapping;
+    r.toneMappingExposure = 1.15;
     container.appendChild(r.domElement);
 
     // Bloom makes lights, neon and power effects glow. Single-view only (split-screen renders direct).
@@ -39,6 +40,7 @@ export class Game {
     this.renderPass = new RenderPass(null, null);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.5, 0.9);
     this.composer.addPass(this.renderPass);
+
     this.composer.addPass(new ShaderPass(SanitizeShader));
     this.composer.addPass(this.bloom);
     this.post = new ShaderPass(SpeedShader);
@@ -46,7 +48,7 @@ export class Game {
     this.composer.addPass(new OutputPass());
     this.bloomOn = true;
     this.quality = save.quality ?? 'auto';
-    this.applyQuality(this.quality === 'low' ? 0 : this.quality === 'medium' ? 1 : 2);
+    this.applyQuality(this.quality === 'low' ? 0 : this.quality === 'medium' ? 1 : this.quality === 'high' ? 2 : Game.deviceLevel());
     this.fps = { frames: 0, t: 0, low: 0 };
     addEventListener('resize', () => {
       r.setSize(innerWidth, innerHeight);
@@ -93,6 +95,26 @@ export class Game {
   }
 
   backToMenu() { this.setSession(this.menu); }
+
+  /**
+   * Starting quality for Auto, from what the device reports: phones and tablets, low
+   * core counts, little memory or a software renderer start lower; Auto then keeps
+   * stepping down if the frame rate still drops.
+   */
+  static deviceLevel() {
+    const touch = matchMedia?.('(pointer: coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+    const cores = navigator.hardwareConcurrency ?? 4, mem = navigator.deviceMemory ?? 8;
+    let gpu = '';
+    try {
+      const gl = document.createElement('canvas').getContext('webgl');
+      const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+      gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
+    } catch { /* unknown GPU */ }
+    if (/SwiftShader|llvmpipe|Software|Microsoft Basic/i.test(gpu)) return 0;
+    if (touch || cores <= 2 || mem <= 2) return 0;
+    if (cores <= 4 || mem <= 4 || /Intel\(R\) (HD|UHD)|Mali|Adreno|PowerVR/i.test(gpu)) return 1;
+    return 2;
+  }
 
   /** Sets a quality level (see QUALITY); safe to call during play. */
   applyQuality(level) {
