@@ -18,3 +18,19 @@ then commit and push. Every player on the new version connects through the relay
 
 The relay only forwards messages between players in the same room. It stores nothing,
 and it costs nothing on the free plan at this scale.
+
+## Protection and cost control
+
+- **Allowed origins:** only pages listed in `ALLOWED_ORIGINS` in `wrangler.toml` (plus `localhost`) can connect. If you host the game elsewhere, add its origin there and redeploy.
+- **Hibernation:** rooms use the WebSocket Hibernation API, so an idle room sleeps between messages and uses no paid duration.
+- **Limits:** messages over 16 KB are dropped. A player sending more than 150 messages a second (the host: 150 per seat) is throttled, and disconnected if it keeps flooding.
+- **Idle rooms:** a room with no traffic for 10 minutes is closed and its storage deleted.
+- **Logs:** `[observability]` is on, so connections, room open/close and rejected origins show on the dashboard's Observability tab.
+
+## Backup relay
+
+The same code can run under a second name as a backup:
+
+```bash
+npx wrangler deploy --name vrush-relay-backup
+```
