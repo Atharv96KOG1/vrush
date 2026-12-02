@@ -49,12 +49,35 @@ export class CarFX {
         pool.emit(c.pos.x + fx * 1.4 + (Math.random() - 0.5) * 0.6, c.pos.y + 0.7, c.pos.z + fz * 1.4 + (Math.random() - 0.5) * 0.6, 0.6 + d * 0.6);
       }
       if (d > 0.85 && Math.random() < 0.15) this.onFire?.(c.pos.x + fx * 1.5, c.pos.y + 1, c.pos.z + fz * 1.5);
-      // Nitro: a hot glow behind the car on top of the flame.
-      const boost = c.nitroOn || c.turbo > 0 || c.shockNitro > 0 || c.padBoost > 0;
-      this.glow(c, boost ? (c.shockNitro > 0 ? 2 : 1) : 0, fx, fz);
+      // Nitro: twin exhaust flames with shock diamonds, plus a hot glow behind the car.
+      const nos = Math.max(c.nos ?? 0, c.turbo > 0 || c.shockNitro > 0 || c.padBoost > 0 ? 1 : 0);
+      this.flames(c, nos);
+      this.glow(c, nos > 0.05 ? (c.shockNitro > 0 ? 2 : 1) * nos : 0, fx, fz);
     }
     this.exhaust.update(dt);
     this.engine.update(dt);
+  }
+
+  flames(c, nos) {
+    let f = c.nosFx;
+    if (nos <= 0.02) { if (f) f.group.visible = false; return; }
+    if (!f) f = c.nosFx = makeFlames(c);
+    f.group.visible = true;
+    // The plain single flame from the car body is replaced by these.
+    for (const p of c.lods ?? [c.parts]) if (p?.flame) p.flame.visible = false;
+    const t = performance.now() / 1000;
+    const col = c.shockNitro > 0 ? 0xb06cff : c.turbo > 0 ? 0xff9a2e : 0x4fb8ff;
+    f.mat.uniforms.time.value = t;
+    f.mat.uniforms.color.value.set(col);
+    f.mat.uniforms.power.value = nos;
+    for (const m of f.flames) {
+      const flick = 0.85 + Math.random() * 0.3;
+      m.scale.set(1, 1, (0.45 + nos * 0.75) * flick);
+    }
+    f.diamonds.forEach((d, i) => {
+      d.material.opacity = nos * (0.9 - i * 0.22) * (0.8 + Math.random() * 0.2);
+      d.material.color.set(col).lerp(new THREE.Color(0xffffff), 0.5);
+    });
   }
 
   glow(c, level, fx = 0, fz = 0) {
@@ -66,7 +89,7 @@ export class CarFX {
       this.glows.set(c, g);
     }
     g.visible = true;
-    const sz = (level > 1 ? 4.5 : 3) * (0.85 + Math.random() * 0.3);
+    const sz = (level > 1 ? 3.2 : 2) * (0.85 + Math.random() * 0.3);
     g.scale.set(sz, sz * 0.7, 1);
     g.material.color.set(c.shockNitro > 0 ? 0xc77dff : c.turbo > 0 ? 0xffb703 : 0x66d9ff);
     g.position.set(c.pos.x - fx * 2.7, c.pos.y + 0.45, c.pos.z - fz * 2.7);
@@ -108,4 +131,103 @@ function glowTexture() {
   g.fillStyle = gr;
   g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
+}
+
+
+// ---------- Nitro flames ----------
+
+let FLAME_GEO = null;
+const FLAME_SHADER = {
+  vertexShader: `varying float vT; varying float vR;
+    void main() { vT = clamp(-position.z / 1.4, 0.0, 1.0); vR = length(position.xy) / 0.095;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `uniform vec3 color; uniform float time; uniform float power; varying float vT; varying float vR;
+    void main() {
+      float flick = 0.8 + 0.2 * sin(time * 60.0 + vT * 20.0);
+      vec3 core = mix(vec3(1.0, 0.98, 0.92), color, smoothstep(0.0, 0.55, vT + vR * 0.4));
+      float a = (1.0 - vT) * (1.0 - vR * 0.6) * power * flick;
+      gl_FragColor = vec4(core * 1.5, a * 0.85);
+    }`,
+};
+
+function makeFlames(car) {
+  FLAME_GEO ??= new THREE.ConeGeometry(0.095, 1.3, 14, 6, true).rotateX(-Math.PI / 2).translate(0, 0, -0.7);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(0x4fb8ff) }, time: { value: 0 }, power: { value: 0 } },
+    vertexShader: FLAME_SHADER.vertexShader, fragmentShader: FLAME_SHADER.fragmentShader,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+  const group = new THREE.Group(), flames = [], diamonds = [];
+  const tex = diamondTex();
+  for (const x of car.spec.body === 'truck' ? [-0.75, 0.75] : [-0.42, 0.42]) {
+    const m = new THREE.Mesh(FLAME_GEO, mat);
+    m.position.set(x, car.spec.body === 'truck' ? 1.35 : 0.36, car.spec.body === 'truck' ? -2.5 : -2.3);
+    group.add(m);
+    flames.push(m);
+    // Shock diamonds: bright knots in a supersonic exhaust jet.
+    for (let k = 0; k < 3; k++) {
+      const d = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      d.scale.setScalar(0.2 - k * 0.04);
+      d.position.set(x, m.position.y, m.position.z - 0.22 - k * 0.26);
+      group.add(d);
+      diamonds.push(d);
+    }
+  }
+  group.visible = false;
+  car.mesh.add(group);
+  return { group, mat, flames, diamonds };
+}
+
+let DT = null;
+function diamondTex() {
+  if (DT) return DT;
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+  DT = new THREE.CanvasTexture(c);
+  return DT;
+}
+
+
+// ---------- Wind streaks ----------
+
+/** Thin air streaks rushing past the camera at high speed; strongest on nitro. */
+export class WindStreaks {
+  constructor(scene, n = 140) {
+    this.n = n;
+    this.pts = Array.from({ length: n }, () => this.spawn({}, true));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+    this.mat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false });
+    this.lines = new THREE.LineSegments(g, this.mat);
+    this.lines.frustumCulled = false;
+    scene.add(this.lines);
+  }
+
+  // Streaks live in camera space: a cylinder around the view axis, ahead of the lens.
+  spawn(p, anywhere = false) {
+    const a = Math.random() * Math.PI * 2, r = 3.5 + Math.random() * 6;
+    p.x = Math.cos(a) * r; p.y = Math.sin(a) * r * 0.6; p.z = anywhere ? -Math.random() * 40 : -40;
+    return p;
+  }
+
+  update(dt, camera, speed, boost) {
+    const amt = Math.max(0, Math.min(1, (speed - 33) / 30)) * 0.5 + boost * 0.5;
+    this.mat.opacity += (amt * 0.16 - this.mat.opacity) * Math.min(1, dt * 4);
+    this.lines.visible = this.mat.opacity > 0.01;
+    if (!this.lines.visible) return;
+    const pos = this.lines.geometry.attributes.position, len = 0.6 + speed * 0.025 + boost * 1.2, v = speed * 1.4 + 20;
+    const m = camera.matrixWorld, a = new THREE.Vector3(), b = new THREE.Vector3();
+    this.pts.forEach((p, i) => {
+      p.z += v * dt;
+      if (p.z > 1) this.spawn(p);
+      a.set(p.x, p.y, p.z).applyMatrix4(m);
+      b.set(p.x, p.y, p.z - len).applyMatrix4(m);
+      pos.setXYZ(i * 2, a.x, a.y, a.z);
+      pos.setXYZ(i * 2 + 1, b.x, b.y, b.z);
+    });
+    pos.needsUpdate = true;
+  }
 }

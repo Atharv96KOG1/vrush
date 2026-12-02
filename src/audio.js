@@ -125,11 +125,18 @@ export class EngineSound {
     if (rpm01 != null) rpm = e.idle + (e.red - e.idle) * Math.min(1.04, rpm01);
     else {
       // Gearbox: shift up near the redline under power, down when the revs sag.
-      const band = 1 / e.gears;
-      const ideal = Math.min(e.gears, Math.max(1, Math.ceil((r + 0.001) / band)));
-      if (ideal !== this.gear && this.shift <= 0) {
-        if (ideal > this.gear && throttle > 0.2) { this.gear++; this.shift = 0.14; this.pop(t, 0.6); }
-        else if (ideal < this.gear) { this.gear--; this.shift = 0.1; }
+      // Follow the car's own gearbox when it reports one, so sound and pull shift together.
+      const gears = x.gears ?? e.gears, band = 1 / gears;
+      if (x.gear) {
+        if (x.gear > this.gear && throttle > 0.2) { this.shift = 0.14; this.pop(t, 0.6); }
+        else if (x.gear < this.gear) this.shift = 0.1;
+        this.gear = x.gear;
+      } else {
+        const ideal = Math.min(gears, Math.max(1, Math.ceil((r + 0.001) / band)));
+        if (ideal !== this.gear && this.shift <= 0) {
+          if (ideal > this.gear && throttle > 0.2) { this.gear++; this.shift = 0.14; this.pop(t, 0.6); }
+          else if (ideal < this.gear) { this.gear--; this.shift = 0.1; }
+        }
       }
       const within = Math.max(0, Math.min(1.05, (r - (this.gear - 1) * band) / band));
       const target = e.idle + (e.red - e.idle) * (0.32 + within * 0.68) * (r < 0.02 ? 0 : 1) + throttle * (r < 0.05 ? e.red * 0.25 : 0);
@@ -141,7 +148,9 @@ export class EngineSound {
     const limiting = this.rpm > e.red * 0.985 && throttle > 0.5;
     this.limiter = limiting ? (this.limiter + 1) % 6 : 0;
     const fire = (this.rpm / 60) * (e.cyl / 2) * 0.5;
-    const f = fire * e.tone;
+    // Nitrous: the note hardens and lifts a little while it's flowing.
+    this.nos = (this.nos ?? 0) + ((nitro ? 1 : 0) - (this.nos ?? 0)) * 0.15;
+    const f = fire * e.tone * (1 + this.nos * 0.05);
     const glide = this.spatial ? 0.05 : 0.025;
     this.osc[0].frequency.setTargetAtTime(f, t, glide);
     this.osc[1].frequency.setTargetAtTime(f * 0.5, t, glide);
@@ -156,6 +165,10 @@ export class EngineSound {
     this.out.gain.setTargetAtTime(vol, t, 0.03);
 
     if (this.spatial) return;
+    // NOS solenoid: a sharp hiss as the nitrous hits, and a purge puff when it stops.
+    if (nitro && !this.prevNos) this.hiss(t, 0.11, 0.45, 3800);
+    if (!nitro && this.prevNos) this.hiss(t, 0.05, 0.3, 2400);
+    this.prevNos = nitro;
     // Overrun: lifting off at high revs crackles and pops through the exhaust.
     if (throttle < 0.1 && this.prevThr > 0.6 && this.rpm > e.red * 0.55) { this.pop(t, 1); if (e.turbo) this.blowOff(t); }
     if (throttle < 0.1 && this.rpm > e.red * 0.5 && Math.random() < 0.06) this.pop(t, 0.45);
@@ -192,6 +205,17 @@ export class EngineSound {
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.05 + Math.random() * 0.05);
     n.connect(f).connect(g).connect(master);
     n.start(t, Math.random() * 1.5); n.stop(t + 0.12);
+  }
+
+  hiss(t, vol, dur, freq) {
+    const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    n.buffer = noiseBuffer();
+    f.type = 'highpass'; f.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    n.connect(f).connect(g).connect(master);
+    n.start(t, Math.random()); n.stop(t + dur + 0.05);
   }
 
   blowOff(t) {

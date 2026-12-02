@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TRACKS, THEMES, CARS, AI_NAMES, carById, PAYOUT, tuneSpec, SCENARIOS } from './data.js';
 import { RaceIntro } from './intro.js';
-import { CarFX } from './damage.js';
+import { CarFX, WindStreaks } from './damage.js';
 import { seasonTheme, roadsideGrass } from './graphics.js';
 import { QUALITY } from './config.js';
 import { music } from './music.js';
@@ -103,6 +103,7 @@ export class RaceSession {
     scene.add(this.scenery);
     this.smoke = new Smoke(scene);
     this.carfx = new CarFX(scene);
+    this.wind = new WindStreaks(scene);
     this.carfx.onFire = (x, y, z) => this.fx.sparks.emit(x, y, z, 6, 0xff6b1a, 4, 2);
     if (weather === 'rain') this.rain = new Rain(scene, this.lights.hemi);
     else if (th.scenery === 'snow' || th.winter) this.rain = new Rain(scene, this.lights.hemi, 2200, { snow: true });
@@ -895,6 +896,10 @@ export class RaceSession {
     this.grass?.userData.update(performance.now() / 1000);
     this.carfx.update(dt, this.cars);
     this.rivalAudio(dt);
+    if (this.humans.length === 1 && this.state !== 'intro') {
+      const h = this.humans[0];
+      this.wind.update(dt, h.cam.camera, Math.abs(h.fwdSpeed), Math.max(h.nos ?? 0, h.turbo > 0 || h.shockNitro > 0 ? 1 : 0));
+    }
     this.fpsAvg = (this.fpsAvg ?? 60) + (1 / Math.max(dt, 1e-3) - (this.fpsAvg ?? 60)) * 0.05;
     if ((this.netPanelT = (this.netPanelT ?? 0) + dt) > 0.5) { this.netPanelT = 0; this.netPanel(); }
     for (const car of this.cars) {
@@ -922,7 +927,7 @@ export class RaceSession {
       if (car.eliminated || car.wreck > 0) continue;
       // Light trails: tail-light streaks at night, and boost streaks by day.
       const boost = car.nitroOn || car.turbo > 0 || car.shockNitro > 0;
-      const fast = boost ? 1 : this.theme.night ? Math.max(0, (car.fwdSpeed - 30) / 30) : 0;
+      const fast = this.theme.night ? (boost ? 1 : Math.max(0, (car.fwdSpeed - 30) / 30)) : car.shockNitro > 0 ? 1 : 0;
       car.trail.update(car, Math.min(1, fast * (this.theme.night ? 1 : 0.5)));
     }
     this.hud.tick(dt);
@@ -959,7 +964,7 @@ export class RaceSession {
       }
       if (h.kmh >= 300) unlock('speed300');
       h.engine.update(Math.abs(h.fwdSpeed) / h.spec.maxSpeed, h.input?.throttle ?? 0, h.nitroOn || h.turbo > 0 || h.shockNitro > 0, h.engineRatio,
-        { slip: h.drifting ? Math.abs(h.latSpeed) / 9 : h.braking && Math.abs(h.fwdSpeed) > 20 && h.lockF ? 0.6 : 0, speed: Math.abs(h.fwdSpeed) });
+        { slip: h.drifting ? Math.abs(h.latSpeed) / 9 : h.braking && Math.abs(h.fwdSpeed) > 20 && h.lockF ? 0.6 : 0, speed: Math.abs(h.fwdSpeed), gear: h.sim ? null : h.gear, gears: h.spec.gears ?? 6 });
       if (h.simHud) h.simHud.update(h, h.lapTimer);
       this.hud.set(i, this.hudFor(h));
     });

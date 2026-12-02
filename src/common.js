@@ -27,7 +27,9 @@ export class ChaseCam {
       this.look.set(c.pos.x + fx * 30, c.pos.y + eye.y - 0.25, c.pos.z + fz * 30);
     } else {
       const big = c.mesh?.scale.x > 1.05 ? c.mesh.scale.x : 1;
-      const dist = (this.mode === 0 ? 6.8 + sp * 1.6 : 10.5 + sp * 2.5) * big;
+      // Under nitro the camera drops back and the car surges away from it.
+      this.boostT = (this.boostT ?? 0) + (((c.nos ?? 0) > 0.05 || c.turbo > 0 || c.shockNitro > 0 ? 1 : 0) - (this.boostT ?? 0)) * Math.min(1, dt * 3);
+      const dist = (this.mode === 0 ? 6.8 + sp * 1.6 : 10.5 + sp * 2.5) * big * (1 + this.boostT * 0.16);
       const h = ((this.mode === 0 ? 2.5 : 3.8) + (c.spec.camH ?? 0)) * big;
       // Smooth the heading (so drifts swing the view) but stay locked to the car's position.
       if (!this.ready) { this.yaw = c.yaw; this.h = c.pos.y + h; this.ready = true; }
@@ -50,7 +52,9 @@ export class ChaseCam {
       cam.position.z += (Math.random() - 0.5) * a;
     }
     cam.lookAt(this.look);
-    const fov = 60 + sp * 14 + (c.nitroOn ? 8 : 0) + (c.turbo > 0 ? 12 : 0) + (c.shockNitro > 0 ? 16 : 0);
+    const fov = 60 + sp * 14 + (this.boostT ?? 0) * 11 + (c.turbo > 0 ? 6 : 0) + (c.shockNitro > 0 ? 10 : 0);
+    // A faint high-frequency buzz at very high speed or on nitro.
+    if (sp > 0.85 || (this.boostT ?? 0) > 0.3) this.shake = Math.max(this.shake, 0.12 + (this.boostT ?? 0) * 0.1);
     if (Math.abs(cam.fov - fov) > 0.05) {
       cam.fov += (fov - cam.fov) * Math.min(1, dt * 4);
       cam.updateProjectionMatrix();

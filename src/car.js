@@ -121,13 +121,31 @@ export class Car {
 
     this.nitroOn = c.nitro && this.boost > 0.01 && c.throttle > 0 && fwd > 3;
     if (this.nitroOn) this.boost = Math.max(0, this.boost - dt * 0.3 / (1 + ((s.nitroMul ?? 1) - 1) * 0.5));
+    // NOS ramps in over a quarter second and fades out over half a second, like a real
+    // nitrous solenoid opening and the charge clearing the intake.
+    this.nos = Math.max(0, Math.min(1, (this.nos ?? 0) + (this.nitroOn ? dt * 4 : -dt * 2)));
     this.padBoost = Math.max(0, this.padBoost - dt);
-    const maxV = s.maxSpeed * (1 - 0.15 * (this.damage ?? 0)) * (0.4 + 0.6 * sf) + (this.nitroOn ? 16 : 0) + (this.turbo > 0 ? 25 : 0) + (this.draft ? 6 : 0) + (this.padBoost > 0 ? 20 : 0) + (this.shockNitro > 0 ? 28 : 0) + (this.mega > 0 ? 10 : 0) - (this.tiny > 0 ? s.maxSpeed * 0.3 : 0) - (this.stun > 0 ? s.maxSpeed * 0.5 : 0);
+    const maxV = s.maxSpeed * (1 - 0.15 * (this.damage ?? 0)) * (0.4 + 0.6 * sf) + this.nos * s.maxSpeed * 0.22 + (this.turbo > 0 ? 25 : 0) + (this.draft ? 6 : 0) + (this.padBoost > 0 ? 20 : 0) + (this.shockNitro > 0 ? 28 : 0) + (this.mega > 0 ? 10 : 0) - (this.tiny > 0 ? s.maxSpeed * 0.3 : 0) - (this.stun > 0 ? s.maxSpeed * 0.5 : 0);
 
-    if (c.throttle > 0 && fwd < maxV) {
-      const r = Math.max(0, fwd) / maxV;
-      fwd += c.throttle * (s.accel + (this.nitroOn ? 18 : 0) + (this.turbo > 0 ? 34 : 0) + (this.draft ? 7 : 0) + (this.padBoost > 0 ? 30 : 0) + (this.shockNitro > 0 ? 45 : 0)) * (1 - r * r) * dt;
+    // Gearbox: a short torque cut on each upshift (the engine sound shifts at the same moment).
+    const gears = s.gears ?? 6, band = s.maxSpeed / gears;
+    const gearNow = Math.min(gears, Math.max(1, Math.ceil(Math.max(0.01, fwd) / band)));
+    this.gear ??= 1;
+    // Upshift at the top of each band; downshift only well below it (no gear hunting).
+    if (gearNow > this.gear) { if (c.throttle > 0.2) this.shiftT = 0.11; this.gear = gearNow; }
+    else if (fwd < (this.gear - 1) * band - 3) this.gear = Math.max(1, gearNow);
+    this.shiftT = Math.max(0, (this.shiftT ?? 0) - dt);
+    // Force model: engine pull falls with speed (power-limited) and aero drag rises with its
+    // square; the two balance exactly at the car's top speed. Supercar-like figures:
+    // roughly 2.2-2.9 s to 100 km/h and 8-11 s to 200 km/h.
+    const A = s.accel * 0.42, r = Math.max(0, fwd) / maxV;
+    if (c.throttle > 0) {
+      const pull = A * (1.3 - 0.75 * r) * (this.shiftT > 0 ? 0.3 : 1);
+      const nos = this.nos * A * 1.1;
+      const extra = (this.turbo > 0 ? 34 : 0) + (this.draft ? 3 : 0) + (this.padBoost > 0 ? 30 : 0) + (this.shockNitro > 0 ? 45 : 0);
+      fwd += c.throttle * (pull + nos + extra * (1 - Math.min(1, r * r))) * dt;
     }
+    if (fwd > 0) fwd -= A * 0.55 * r * r * dt;
     this.shockNitro = Math.max(0, this.shockNitro - dt);
     this.braking = c.brake > 0 && fwd > 1;
     if (c.brake > 0) {
@@ -135,7 +153,8 @@ export class Car {
       else if (fwd > -15) fwd -= 12 * c.brake * dt;
     }
     if (fwd > maxV) fwd -= (fwd - maxV) * 1.5 * dt;
-    fwd -= fwd * (0.06 + (1 - sf) * 1.1) * dt;
+    // Rolling resistance, and much more off the tarmac.
+    fwd -= fwd * (0.012 + (1 - sf) * 1.1) * dt;
     if (!c.throttle && !c.brake) fwd -= Math.sign(fwd) * Math.min(Math.abs(fwd), 2.5 * dt);
     if (c.hand) fwd -= Math.sign(fwd) * Math.min(Math.abs(fwd), 5 * dt);
 
