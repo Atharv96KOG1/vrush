@@ -17,6 +17,8 @@ export const MAX_PLAYERS = 6;
 const HEARTBEAT = 2000;   // ms between keep-alive messages
 const TIMEOUT = 12000;    // ms of silence before a connection counts as dead
 const PING = 1000;        // ms between round-trip measurements
+const CLIENT_TIMEOUT = 8000;   // client: host silent this long = connection lost, try to reconnect
+const AWAY_GRACE = 20000;      // host: keep a dropped racer's car and slot this long for a rejoin
 
 import { onTick } from './ticker.js';
 import { CLOUD_RELAY } from './config.js';
@@ -278,6 +280,21 @@ export class NetHost extends Emitter {
         return;
       }
       if (msg.t === 'hello') {
+        // A racer whose connection dropped is coming back: same id, same car, race continues.
+        const back = msg.token && this.players.find(p => p.token === msg.token);
+        if (back) {
+          const old = this.conns.get(back.id);
+          conn.pid = back.id;
+          this.conns.set(back.id, conn);
+          if (old && old !== conn) { old.pid = null; try { old.close(); } catch { /* gone */ } }
+          clearTimeout(back.awayTimer);
+          const wasAway = back.away;
+          back.away = false;
+          conn.send({ t: 'welcome', id: back.id, code: this.code, resume: true });
+          if (wasAway) { this.broadcast({ t: 'back', id: back.id }); this.emit('msg', { t: 'back', id: back.id }); }
+          this.syncLobby();
+          return;
+        }
         if (this.players.length >= MAX_PLAYERS || this.inRace) {
           conn.send({ t: 'reject', reason: this.inRace ? 'A race is in progress. Try again in a moment.' : 'Room is full.' });
           setTimeout(() => conn.close(), 400);
@@ -286,7 +303,7 @@ export class NetHost extends Emitter {
         const id = 'p' + this.nextId++;
         conn.pid = id;
         this.conns.set(id, conn);
-        this.players.push({ id, name: cleanName(msg.name), car: msg.car, power: msg.power, paint: msg.paint });
+        this.players.push({ id, name: cleanName(msg.name), car: msg.car, power: msg.power, paint: msg.paint, token: msg.token });
         conn.send({ t: 'welcome', id, code: this.code });
         this.syncLobby();
         return;
@@ -308,8 +325,22 @@ export class NetHost extends Emitter {
   }
 
   drop(conn) {
-    if (!conn.pid || !this.conns.has(conn.pid)) return;
-    this.conns.delete(conn.pid);
+    if (!conn.pid || this.conns.get(conn.pid) !== conn) return;
+    const id = conn.pid, p = this.players.find(x => x.id === id);
+    this.conns.delete(id);
+    // Mid-race: hold the slot so the player can reconnect and carry on.
+    if (this.inRace && p?.token && !this.closed) {
+      p.away = true;
+      this.broadcast({ t: 'away', id });
+      this.emit('msg', { t: 'away', id });
+      p.awayTimer = setTimeout(() => { if (p.away) this.forget(id); }, AWAY_GRACE);
+      return;
+    }
+    this.forget(id);
+  }
+
+  forget(id) {
+    const conn = { pid: id };
     delete this.pings[conn.pid];
     this.players = this.players.filter(p => p.id !== conn.pid);
     this.broadcast({ t: 'left', id: conn.pid });
@@ -328,7 +359,8 @@ export class NetHost extends Emitter {
   send(msg) { this.broadcast(msg); }
 
   syncLobby() {
-    this.broadcast({ t: 'lobby', players: this.players, settings: this.settings });
+    // Rejoin tokens stay on the host.
+    this.broadcast({ t: 'lobby', players: this.players.map(({ token, awayTimer, ...p }) => p), settings: this.settings });
     this.emit('lobby');
   }
 
@@ -341,6 +373,14 @@ export class NetClient extends Emitter {
   /** Local relay (when served by serve.py), then a direct connection, then the cloud relay. */
   static async join(code, me, status = () => {}) {
     code = code.trim().toUpperCase();
+    // A private token lets this player reclaim their slot if the connection drops.
+    me = { ...me, token: me.token ?? (crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now()) };
+    const c = await NetClient.joinAny(code, me, status);
+    c.me = me;
+    return c;
+  }
+
+  static async joinAny(code, me, status) {
     if (CLOUD_RELAY) {
       try {
         status('Connecting through the online relay…');
@@ -391,7 +431,7 @@ export class NetClient extends Emitter {
         if (topic === base + '/host') {
           if (body === 'up' && !hostSeen) {
             hostSeen = true;
-            conn.send({ t: 'hello', name: me.name, car: me.car, power: me.power, paint: me.paint });
+            conn.send({ t: 'hello', name: me.name, car: me.car, power: me.power, paint: me.paint, token: me.token });
           } else if (body !== 'up' && done && conn.open) { conn.open = false; conn.emit('close'); }
           return;
         }
@@ -419,7 +459,7 @@ export class NetClient extends Emitter {
       ws.onmessage = e => {
         const m = JSON.parse(e.data);
         if (m.op === 'error') fail(new Error(m.reason));
-        else if (m.op === 'joined') { joined = true; conn.fan = !!m.fan; conn.send({ t: 'hello', name: me.name, car: me.car, power: me.power, paint: me.paint }); }
+        else if (m.op === 'joined') { joined = true; conn.fan = !!m.fan; conn.send({ t: 'hello', name: me.name, car: me.car, power: me.power, paint: me.paint, token: me.token }); }
         else if (m.op === 'closed') { conn.open = false; conn.emit('close'); }
         else if (m.op === 'data') {
           const d = m.d;
@@ -453,7 +493,7 @@ export class NetClient extends Emitter {
       peer.on('error', e => fail(new Error(e.type === 'peer-unavailable' ? `Room ${code} not found.` : `Network error (${e.type ?? e.message})`)));
       peer.on('open', () => {
         const conn = peer.connect(PREFIX + code, { reliable: true });
-        conn.on('open', () => conn.send({ t: 'hello', name: me.name, car: me.car, power: me.power, paint: me.paint }));
+        conn.on('open', () => conn.send({ t: 'hello', name: me.name, car: me.car, power: me.power, paint: me.paint, token: me.token }));
         conn.on('data', msg => {
           if (done) return;
           if (msg.t === 'welcome') {
@@ -497,10 +537,45 @@ export class NetClient extends Emitter {
       const now = Date.now();
       // The ping doubles as the keep-alive.
       if (now - last >= PING) { last = now; this.send({ t: 'ping', c: performance.now(), r: this.rttMs == null ? null : Math.round(this.rttMs) }); }
-      if (now - this.lastHost > TIMEOUT && !this.lost) { this.lost = true; this.emit('closed', 'Lost connection to the host (no response for 12 seconds).'); }
+      if (now - this.lastHost > CLIENT_TIMEOUT && !this.lost) this.lostConn();
     });
     conn.on('data', msg => this.receive(msg));
-    conn.on('close', () => this.emit('closed'));
+    conn.on('close', () => this.lostConn());
+  }
+
+  /** Connection dropped: try to rejoin the same room for 20 seconds before giving up. */
+  async lostConn() {
+    if (this.lost || this.closing) return;
+    this.lost = true;
+    if (!this.me) { this.emit('closed', 'Lost connection to the host.'); return; }
+    this.emit('reconnecting');
+    const until = Date.now() + AWAY_GRACE - 2000;
+    while (Date.now() < until && !this.closing) {
+      try {
+        const nc = await NetClient.joinAny(this.code, this.me, () => {});
+        if (this.closing) { nc.close(); return; }
+        this.adopt(nc);
+        this.lost = false;
+        this.lastHost = Date.now();
+        this.emit('reconnected', nc.transport);
+        return;
+      } catch (e) {
+        if (e.fatal) break;
+        await new Promise(r => setTimeout(r, 1500));
+      }
+    }
+    if (!this.closing) this.emit('closed', 'Lost connection to the host and could not reconnect.');
+  }
+
+  /** Takes over a fresh connection; this object stays the one the game holds. */
+  adopt(nc) {
+    nc.stopTick?.();
+    try { this.inner?.close?.(); } catch { /* old one already gone */ }
+    this.inner = nc;
+    this.transport = nc.transport;
+    nc.receive = m => this.receive(m);
+    nc.emit = (type, ...a) => { if (type === 'closed') this.lostConn(); else this.emit(type, ...a); };
+    nc.conn.on('close', () => { if (this.inner === nc) this.lostConn(); });
   }
 
   receive(msg) {
@@ -525,11 +600,12 @@ export class NetClient extends Emitter {
   }
 
   send(msg) {
-    if (msg.t === 's' && this.fast?.open) { this.fast.send(msg); return; }
-    if (!this.conn.open) return;
+    const b = this.inner ?? this;
+    if (msg.t === 's' && b.fast?.open) { b.fast.send(msg); return; }
+    if (!b.conn.open) return;
     // On the cloud relay, game events go straight to every player (the host skips re-sending them).
-    if (this.conn.fan && RELAY.has(msg.t)) this.conn.send({ ...msg, from: this.localId, fan: 1 }, true);
-    else this.conn.send(msg);
+    if (b.conn.fan && RELAY.has(msg.t)) b.conn.send({ ...msg, from: this.localId, fan: 1 }, true);
+    else b.conn.send(msg);
   }
 
   rtt(id) { return id === this.localId ? this.rttMs : id === 'p0' ? this.rttMs : this.pings[id] ?? null; }
@@ -539,8 +615,8 @@ export class NetClient extends Emitter {
     if (id === 'p0' || id == null) return mine / 2000;
     const theirs = this.pings[id] ?? mine;
     // Fanned out by the relay: half of each leg; relayed by the host: both legs.
-    return (this.conn.fan ? (mine + theirs) / 4 : (mine + theirs) / 2) / 1000;
+    return ((this.inner ?? this).conn.fan ? (mine + theirs) / 4 : (mine + theirs) / 2) / 1000;
   }
   updateMe(me) { this.send({ t: 'me', car: me.car, power: me.power, paint: me.paint }); }
-  close() { this.stopTick?.(); this.fast?.close?.(); this.peer.destroy(); }
+  close() { this.closing = true; this.stopTick?.(); this.fast?.close?.(); this.inner?.close?.(); this.peer.destroy(); }
 }

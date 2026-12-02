@@ -308,6 +308,8 @@ export class UI {
       net.on('lobby', () => { if (this.inLobby) this.showLobby(); }),
       net.on('msg', m => { if (m.t === 'start') this.startOnline(m); else if (m.t === 'lobbyBack' && !this.inLobby) this.showLobby(); }),
       net.on('closed', reason => this.netLost(reason ?? 'The host closed the room.')),
+      net.on('reconnecting', () => { this.flashNote('📡 Connection lost · reconnecting…'); this.game.session?.hud?.msg('📡 RECONNECTING…', 3, null, '#ffd166'); }),
+      net.on('reconnected', () => { this.flashNote('📡 Reconnected'); this.game.session?.hud?.msg('📡 RECONNECTED', 2, null, '#3ddc84'); }),
     ];
     this.showLobby();
   }
@@ -733,6 +735,8 @@ export class UI {
         <tr><td>Rewind (hold)</td><td><kbd>Q</kbd></td><td></td><td>Back</td></tr>
         <tr><td>Photo mode</td><td><kbd>P</kbd> or pause menu</td><td></td><td></td></tr>
         <tr><td>Music on / off</td><td colspan="3"><kbd>M</kbd></td></tr>
+        <tr><td>Next radio station</td><td><kbd>N</kbd></td><td></td><td></td></tr>
+        <tr><td>Network stats (online)</td><td><kbd>F3</kbd></td><td></td><td></td></tr>
         <tr><td>Pause</td><td colspan="3"><kbd>Esc</kbd></td></tr>
       </table>
       <div class="desc" style="margin-top:20px">Drifting fills the nitro bar. Driving flat out on tarmac trickles it too. Off-road slows you down.<br>

@@ -317,6 +317,7 @@ Rivals pick up and fire items too. Watch for **MISSILE INCOMING!**
 | Photo mode | `P` | | |
 | Music on / off | `M` | | |
 | Next radio station | `N` | | |
+| Network stats (online) | `F3` | | |
 | Pause | `Esc` | | |
 
 Drifting fills the nitro bar. Driving off the tarmac costs speed.
@@ -349,7 +350,8 @@ When joining, the game tries the local relay first and then the internet. The ho
 - **Powers as events.** When a power fires, every browser plays the effect and applies it to the cars it owns.
 - **Relay fan-out.** On the cloud relay, race state goes straight from each player to every other player instead of waiting for the host to re-send it.
 - **Fast channel.** Direct (WebRTC) players send race state over a second, unordered data channel, so one lost packet never holds up newer ones.
-- **Ping.** Measured every second and shown in the lobby (green, amber, red) and on the race HUD.
+- **Ping, jitter and packet loss.** Ping is measured every second and shown in the lobby (green, amber, red) and on the race HUD with signal bars and FPS. State packets carry sequence numbers, so each player's packet loss is measured too. Press `F3` in an online race for the network panel: connection type, everyone's ping, jitter and loss, your FPS and the update rate.
+- **Auto-reconnect.** If your connection drops mid-race, the game rejoins the same room in the background and you carry on in the same car (in testing: back within about 1.2 seconds). The host keeps a dropped player's car and slot for 20 seconds, tells everyone they lost connection, and announces when they're back. Each player gets a private rejoin token so nobody else can take their slot.
 - **Secure relay.** `relay-worker/` is a Cloudflare Worker that relays rooms over `wss://` on port 443, which works on networks that block peer-to-peer and the MQTT ports. The public game uses it first; if you fork the game, deploy your own (see `relay-worker/README.md`) and put its URL in `src/config.js`.
 - **Transports.** Internet rooms first try WebRTC data channels through [PeerJS](https://peerjs.com/) (direct, lowest latency). If a strict router, mobile hotspot or office network blocks that, the joiner falls back to a cloud relay: public MQTT brokers over secure WebSockets (EMQX, HiveMQ, Mosquitto). LAN rooms use the WebSocket relay in `serve.py`. Game traffic on the public relay is not encrypted end to end, so don't put personal information in player names.
 

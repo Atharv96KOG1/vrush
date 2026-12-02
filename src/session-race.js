@@ -351,6 +351,7 @@ export class RaceSession {
       case 's': {
         // Sender clock -> our clock, so snapshots from every player share one timeline.
         const off = m.ts != null ? this.netClock.observe(m.from ?? 'host', m.ts) : null;
+        if (m.q != null) this.countPacket(m.from ?? 'p0', m.q);
         const at = off != null ? m.ts + off : performance.now() / 1000;
         for (const a of m.c) {
           const car = this.byId.get(a[0]);
@@ -391,6 +392,16 @@ export class RaceSession {
       case 'end':
         if (this.state === 'race') this.endIn(m.delay, true);
         break;
+      case 'away': {
+        const car = this.byId.get(m.id);
+        if (car && car.id !== this.net.localId) { car.away = true; this.hud.msg(`📡 ${car.name} LOST CONNECTION · WAITING…`, 3, null, '#ffd166'); }
+        break;
+      }
+      case 'back': {
+        const car = this.byId.get(m.id);
+        if (car) { car.away = false; this.hud.msg(`📡 ${car.name} RECONNECTED`, 2.5, null, '#3ddc84'); }
+        break;
+      }
       case 'left': {
         const car = this.byId.get(m.id);
         if (!car || car.left) break;
@@ -439,7 +450,8 @@ export class RaceSession {
     if (this.netT < rate) return;
     this.netT = Math.min(this.netT - rate, rate);
     const mine = [...this.cars, ...(this.authority ? this.action?.cops ?? [] : [])].filter(c => !c.remote && !c.left);
-    if (mine.length) this.net.send({ t: 's', ts: Math.round(performance.now()) / 1000, c: mine.map(c => this.packState(c)) });
+    this.seq = (this.seq ?? 0) + 1;
+    if (mine.length) this.net.send({ t: 's', q: this.seq, ts: Math.round(performance.now()) / 1000, c: mine.map(c => this.packState(c)) });
   }
 
   blinkTarget(car, metres) {
@@ -801,6 +813,43 @@ export class RaceSession {
     }
   }
 
+  /** Packet loss per sender from gaps in the sequence numbers (recent window). */
+  countPacket(from, q) {
+    const st = (this.netStats ??= {})[from] ??= { last: q - 1, got: 0, lost: 0 };
+    if (q <= st.last) return;   // late or duplicate
+    st.lost += q - st.last - 1;
+    st.got++;
+    st.last = q;
+    if (st.got + st.lost > 300) { st.got /= 2; st.lost /= 2; }
+  }
+
+  lossOf(from) {
+    const st = this.netStats?.[from];
+    return st && st.got + st.lost > 20 ? (100 * st.lost) / (st.got + st.lost) : 0;
+  }
+
+  /** Network panel (F3): every player's ping, jitter and packet loss, plus this browser's FPS. */
+  netPanel() {
+    if (!this.net) return;
+    let el = this.netEl;
+    if (!el) {
+      el = this.netEl = document.createElement('div');
+      el.className = 'netpanel';
+      this.hud.el.appendChild(el);
+      this.onF3 = e => { if (e.code === 'F3') { e.preventDefault(); el.classList.toggle('open'); } };
+      addEventListener('keydown', this.onF3);
+    }
+    if (!el.classList.contains('open')) return;
+    const net = this.net, rows = this.players.filter(c => c.id !== net.localId).map(c => {
+      const ping = net.rtt?.(c.id), jit = c.netJ ? Math.round(c.netJ.jit * 1000) : null, loss = this.lossOf(c.id);
+      const q = c.away ? 'bad' : (ping ?? 0) > 160 || loss > 5 ? 'bad' : (ping ?? 0) > 80 || loss > 1 ? 'ok' : 'good';
+      return `<tr><td>${c.name}${c.away ? ' (away)' : ''}</td><td class="ping ${q}">${ping == null ? (c.id === 'p0' ? 'host' : '…') : Math.round(ping) + ' ms'}</td><td>${jit ?? '–'} ms</td><td>${loss.toFixed(1)}%</td></tr>`;
+    }).join('');
+    const tag = { relay: 'Cloud relay (wss)', lan: 'Local network', cloud: 'MQTT fallback', p2p: (this.net.inner ?? this.net).fast?.open ? 'WebRTC + fast channel' : 'WebRTC' }[net.transport] ?? net.transport;
+    el.innerHTML = `<b>NETWORK · F3</b><div>${tag} · ${net.role === 'host' ? 'you are host' : `ping ${Math.round(net.rttMs ?? 0)} ms`} · ${Math.round(this.fpsAvg ?? 60)} FPS · ${net.transport === 'cloud' ? 20 : 30} updates/s</div>
+      <table><tr><th>Player</th><th>Ping</th><th>Jitter</th><th>Loss</th></tr>${rows || '<tr><td colspan=4>No other players</td></tr>'}</table>`;
+  }
+
   /** Scenario events fire when the race leader starts the given lap. */
   runEvents() {
     const lead = Math.max(...this.cars.map(c => c.lap));
@@ -840,6 +889,8 @@ export class RaceSession {
     this.scenery.userData.update?.(performance.now() / 1000);
     this.carfx.update(dt, this.cars);
     this.rivalAudio(dt);
+    this.fpsAvg = (this.fpsAvg ?? 60) + (1 / Math.max(dt, 1e-3) - (this.fpsAvg ?? 60)) * 0.05;
+    if ((this.netPanelT = (this.netPanelT ?? 0) + dt) > 0.5) { this.netPanelT = 0; this.netPanel(); }
     for (const car of this.cars) {
       if (car.eliminated || car.wreck > 0) continue;
       car.syncMesh();
@@ -951,7 +1002,10 @@ export class RaceSession {
     if ((h.damage ?? 0) > 0.05) lines.push(`🔧 DAMAGE ${'█'.repeat(Math.ceil(h.damage * 5))}${'░'.repeat(5 - Math.ceil(h.damage * 5))} ${Math.round(h.damage * 100)}%`);
     if (this.net) {
       const ms = this.net.role === 'host' ? null : this.net.rttMs;
-      lines.push(ms == null ? '📶 HOST' : `📶 PING ${Math.round(ms)} ms${ms > 180 ? ' ⚠' : ''}`);
+      const others = this.players.filter(c => c.id !== this.net.localId), loss = others.length ? Math.max(...others.map(c => this.lossOf(c.id))) : 0;
+      const bars = ms == null ? '▮▮▮▮' : ms < 60 ? '▮▮▮▮' : ms < 110 ? '▮▮▮▯' : ms < 180 ? '▮▮▯▯' : '▮▯▯▯';
+      lines.push(`📶 ${bars} ${ms == null ? 'HOST' : `${Math.round(ms)} ms`}${loss > 1 ? ` · ${loss.toFixed(0)}% LOSS` : ''} · ${Math.round(this.fpsAvg ?? 60)} FPS`);
+      if (this.net.lost) lines.push('📡 RECONNECTING…');
     }
     if (this.action) lines.push(...this.action.hudLines(h));
     if (this.rewind && h.player === 0) lines.push(`◀◀ Q  ${'●'.repeat(this.rewind.left)}${'○'.repeat(REWINDS - this.rewind.left)}`);
@@ -976,6 +1030,7 @@ export class RaceSession {
     this.disposed = true;
     this.intro?.dispose();
     this.carfx.dispose();
+    if (this.onF3) removeEventListener('keydown', this.onF3);
     this.items?.dispose();
     this.action?.dispose();
     this.scene.environment?.dispose();
